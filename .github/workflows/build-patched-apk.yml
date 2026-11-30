@@ -558,33 +558,65 @@ jobs:
           echo "--- files changed ---"
           git status --short
 
-      # miuix 依赖只发布在 GitHub Packages（compose-miuix-ui 组织），匿名访问返回 401。
-      # 而 GITHUB_TOKEN 的权限只覆盖本仓库，读不到其他组织的包，必须使用带
-      # read:packages 的 PAT（存为 secret PACKAGES_TOKEN）。
-      - name: Check GitHub Packages access
+      # miuix 原版只发布在 GitHub Packages（compose-miuix-ui 组织）：匿名访问返回 401，
+      # GITHUB_TOKEN 又只能读本仓库的 package，跨组织必须用勾了 read:packages 的 classic PAT。
+      # 拿不到原快照时自动降级到 Maven Central 上的公共版本（0.9.5-rc02 九个模块齐全），
+      # 这样即使没有 token 也能构建出 APK。
+      - name: Resolve miuix dependency source
+        id: miuix
         env:
           GPR_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          MIIUIX_VERSION=$(grep -E '^miuix *= *"' gradle/libs.versions.toml | head -n 1 | cut -d'"' -f2)
-          URL="https://maven.pkg.github.com/compose-miuix-ui/miuix/top/yukonga/miuix/kmp/miuix-core-android/${MIIUIX_VERSION}/maven-metadata.xml"
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' -L -u "${GITHUB_ACTOR}:${GPR_TOKEN}" "$URL")
-          echo "miuix ${MIIUIX_VERSION} -> HTTP ${CODE}"
-          if [ "$CODE" != "200" ]; then
-            {
-              echo "### GitHub Packages 访问失败 (HTTP ${CODE})"
-              echo ""
-              echo "需要配置仓库 secret \`PACKAGES_TOKEN\`："
-              echo ""
-              echo "1. 打开 https://github.com/settings/tokens 生成 classic token，勾选 \`read:packages\`"
-              echo "2. 在 fork 的 Settings -> Secrets and variables -> Actions 新建 secret，名为 \`PACKAGES_TOKEN\`"
-              echo "3. 重新运行本工作流"
-              echo ""
-              echo "\`GITHUB_TOKEN\` 只能读取本仓库的 package，无法读取 compose-miuix-ui 组织下的 miuix 依赖。"
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::GitHub Packages 返回 ${CODE}，请配置 PACKAGES_TOKEN（read:packages）后重试"
-            exit 1
+          VERSION=$(grep -E '^miuix *= *"' gradle/libs.versions.toml | head -n 1 | cut -d'"' -f2)
+          case "${GPR_TOKEN}" in
+            ghp_*) KIND="classic PAT" ;;
+            github_pat_*) KIND="fine-grained PAT（无法读取他人 package）" ;;
+            "") KIND="未配置" ;;
+            *) KIND="未知类型" ;;
+          esac
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -L -u "${GITHUB_ACTOR}:${GPR_TOKEN}" \
+            "https://maven.pkg.github.com/compose-miuix-ui/miuix/top/yukonga/miuix/kmp/miuix-core-android/${VERSION}/maven-metadata.xml")
+          echo "GitHub Packages -> HTTP ${CODE} (token: ${KIND})"
+
+          if [ "$CODE" = "200" ]; then
+            echo "source=GitHub Packages" >> "$GITHUB_OUTPUT"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "使用官方快照 ${VERSION}"
+            exit 0
           fi
+
+          FALLBACK=0.9.5-rc02
+          echo "source=Maven Central" >> "$GITHUB_OUTPUT"
+          echo "version=${FALLBACK}" >> "$GITHUB_OUTPUT"
+          echo "::warning::GitHub Packages 返回 ${CODE}（token: ${KIND}），改用 Maven Central 的 ${FALLBACK}"
+          sed -i "s/^miuix = \".*\"/miuix = \"${FALLBACK}\"/" gradle/libs.versions.toml
+          # 移除 GitHub Packages 仓库段，避免 Gradle 在仓库认证失败时中断构建
+          python3 - <<'PY'
+          path = "settings.gradle.kts"
+          lines = open(path).read().split("\n")
+          start = None
+          for i, line in enumerate(lines):
+              if "GitHubPackagesMiuix" in line:
+                  for k in range(i, -1, -1):
+                      if "maven {" in lines[k]:
+                          start = k
+                          break
+                  break
+          if start is not None:
+              depth = 0
+              end = start
+              for k in range(start, len(lines)):
+                  depth += lines[k].count("{") - lines[k].count("}")
+                  if depth <= 0:
+                      end = k
+                      break
+              del lines[start:end + 1]
+              open(path, "w").write("\n".join(lines))
+              print("已从 settings.gradle.kts 移除 GitHub Packages 仓库段")
+          else:
+              print("未找到 GitHub Packages 仓库段，保持原样")
+          PY
 
       - name: Set up JDK 25
         uses: actions/setup-java@v6
@@ -701,6 +733,7 @@ jobs:
             echo "| size | ${SIZE} |"
             echo "| applicationId | \`${{ steps.cfg.outputs.app_id_label }}\` |"
             echo "| signature | ${{ steps.signing.outputs.signed }} |"
+            echo "| miuix | ${{ steps.miuix.outputs.source }} (${{ steps.miuix.outputs.version }}) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
