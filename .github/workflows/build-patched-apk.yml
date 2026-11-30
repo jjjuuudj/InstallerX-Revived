@@ -1,2018 +1,703 @@
-name: Build All OnePlus Kernels
+name: Build Patched APK
+
+# ---------------------------------------------------------------------------
+# 自包含构建：补丁内容直接内嵌在本文件里（base64），不依赖任何外部下载地址。
+#
+# 用法：
+#   1. 把本文件放到 fork 仓库的 .github/workflows/ 目录
+#   2. Actions -> Build Patched APK -> Run workflow
+#   3. 构建完成后在 Releases 里直接下载 APK（同时保留一份 artifact）
+#
+# 构建时会在官方源码的指定基线提交上应用补丁，产出带“删除安装包”按钮的 APK。
+# 仓库源码本身不会被修改，每次构建都是干净的。
+# ---------------------------------------------------------------------------
+
 on:
   workflow_dispatch:
     inputs:
-      FILE:
-        type: choice
-        description: "配置文件//Configuration file"
+      flavor:
+        description: 'Build flavor'
         required: true
-        default: oneplus_15
-        options:
-          - oneplus_nord_n30_se_5g_v
-          - oneplus_10r_v
-          - oneplus_nord_3_b
-          - oneplus_ace_v
-          - oneplus_ace_race_v
-          - oneplus_10_pro_b
-          - oneplus_10t_v
-          - oneplus_11r_b
-          - oneplus_ace2_b
-          - oneplus_pad_lite_b
-          - oneplus_pad_mt6983_b
-          - oneplus_ace_2v_b
-          - oneplus_ace_pro_v
-          - oneplus_11_b
-          - oneplus_12r_b
-          - oneplus_ace2_pro_b
-          - oneplus_ace3_b
-          - oneplus_open_b
-          - oneplus_nord_ce4_b
-          - oneplus_n6_b
-          - oneplus_n6x_b
-          - oneplus_12_b
-          - oneplus_pad_go_2_b
-          - oneplus_turbo_6x_b
-          - oneplus_nord_ce4_lite_5g_b
-          - oneplus_nord_ce6
-          - oneplus_nord_ce6_lite_b
-          - oneplus_turbo_6v
-          - oneplus_nord_4_b
-          - oneplus_ace_3v_b
-          - oneplus_pad_mt6897_b
-          - oneplus_13r_b
-          - oneplus_ace3_pro_b
-          - oneplus_ace5_b
-          - oneplus_pad_pro_b
-          - oneplus_pad2_b
-          - oneplus_nord_ce5_b
-          - oneplus_nord_5_b
-          - oneplus_ace5_pro_b
-          - oneplus_13_b
-          - oneplus_13t_b
-          - oneplus_13s_b
-          - oneplus_pad_2_pro_b
-          - oneplus_pad_3_b
-          - oneplus_ace5_race_b
-          - oneplus_ace5_ultra_b
-          - oneplus_pad2_mt6991_b
-          - oneplus_ace_6
-          - oneplus_turbo_6
-          - oneplus_nord_6
-          - oneplus_ace_6t
-          - oneplus_15r
-          - oneplus_15
-          - oneplus_15t
-          - oneplus_pad_3_pro
-          - oneplus_pad_4
-          - oneplus_ace6_ultra
-      KSU_IMPL:
+        default: 'Preview'
         type: choice
-        description: "Root 方案//Root implementation"
-        required: true
-        default: FinaSU
         options:
-          - FinaSU
-          - SukiSU-Nova
-      FINASU_REF:
-        type: string
-        description: "FinaSU 版本(留空=自动最新Release，可填tag/分支/提交)//FinaSU ref (blank = latest release; tag/branch/commit accepted)"
+          - Preview
+          - Unstable
+          - Stable
+      build_type:
+        description: 'Build type'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+      app_id:
+        description: 'Optional applicationId override (set a custom one to install alongside the official build)'
         required: false
-        default: ""
-      FINASU_HOOK:
-        type: choice
-        description: "FinaSU Hook后端(AUTO=有SUSFS走Inline，无SUSFS走Tracepoint)//FinaSU hook backend"
-        required: true
-        default: AUTO
-        options:
-          - AUTO
-          - TRACEPOINT
-      FINASU_MANAGER_APK:
-        type: boolean
-        description: "是否内置最新FinaSU管理器APK并按其实签名编译内核//Bundle latest FinaSU manager APK and pin its signature"
+        default: ''
+      publish_release:
+        description: 'Create a GitHub Release so the APK can be downloaded from the Releases page'
         required: true
         default: true
-      SUSFS_CI:
-        type: choice
-        description: "SUSFS模块下载调用方向//SUSFS module branch"
-        required: true
-        default: N/A
-        options:
-          - CI
-          - Release
-          - N/A
-      KPM:
-        type: choice
-        description: "内核模块实现方式//Kernel module implementation method"
-        required: true
-        default: KPM
-        options:
-          - KPM
-          - KPN
-          - N/A
-      SUSFS_META:
-        type: string
-        description: "回退SUSFS(输入哈希或次数或-1关闭)//Rollback SUSFS (Enter commit hash, count, or -1 to disable)"
-        required: false
-        default: ""
-      DYNAMIC_REPO:
-        type: string
-        description: "动态清单仓库所有者//Manifest repository owner"
-        required: true
-        default: "Numbersf"
-      BUILD_TIME:
-        type: string
-        description: "自定义构建时间(输入F使用UTCT或-1关闭)//Custom build time (Enter F to use UTCT, or -1 to disable)"
-        required: false
-        default: "Wed Jul 15 11:18:49 UTC 2026"
-      KSU_META:
-        type: string
-        description: "管理器分支名(必填)/内置分支名(必填)/自定义版本标识(留空不修改)/回退分支提交哈希版本(留空不修改)//Manager Branch name (Required) / Builtin branch name (Required) / Custom version identifier (Leave blank to not modify) / Rollback branch commit hash version (Leave blank to not modify)"
-        required: false
-        default: "main/builtin/Numbersf/"
-      LZ4_UPDATE:
         type: boolean
-        description: "是否升级LZ4到上游最新？//Upgrade LZ4 to the latest upstream?"
-        required: true
-        default: false
-      ZRAM:
-        type: string
-        description: "ZRAM(0关闭1开启)/算法名/大小//ZRAM (0: disable, 1: enable) / Algorithm name / Size"
-        required: true
-        default: "0/lz4kd/8589934592"
-      SUFFIX:
-        type: string
-        description: "自定义内核后缀(不输入使用RAND_STR或-1关闭)//Custom kernel suffix (Leave blank to use RAND_STR, or -1 to disable)"
-        required: false
-        default: ""
-      RESUBLEVEL:
-        description: "自定义内核等级欺骗(SUBLEVEL)//Custom kernel SUBLEVEL spoofing"
-        required: false
-        default: ""
-      FAST_BUILD:
-        type: boolean
-        description: "是否启用极速构建？//Enable ultra-fast build?"
-        required: true
-        default: true
-      LSM_BBG:
-        type: boolean
-        description: "是否启用关键分区写入保护模块(BBG)？//Enable critical partition write protection module (BBG)?"
-        required: true
-        default: true
-      NETFILTER:
-        type: boolean
-        description: "是否启用网络功能拓展(NETFILTER)？//Enable network feature extensions (NETFILTER)?"
-        required: true
-        default: true
-      CCM:
-        type: boolean
-        description: "是否启用网络拥塞控制与管理机制(BBRv1+BBRv3+ECN)？//Enable network congestion control and management mechanism (BBRv1+BBRv3+ECN)?"
-        required: true
-        default: true
-      NOMOUNT:
-        type: boolean
-        description: "是否添加NoMount挂载元模块？//Add NoMount metamodule?"
-        required: true
-        default: false
-      UNICODE_BYPASS:
-        type: boolean
-        description: "是否添加Unicode不可见字码点绕过读取漏洞修复？//Add patch for Unicode invisible code point read bypass vulnerability?"
-        required: true
-        default: false
-      SCHED_HMBIRD:
-        type: boolean
-        description: "是否添加风驰驱动1.0？//Add Fengchi (HMBIRD) Driver 1.0?"
-        required: true
-        default: false
-      DROID_SPACES:
-        type: boolean
-        description: "是否添加轻量级Linux容器支持(DroidSpaces)？//Add lightweight Linux container support (DroidSpaces)?"
-        required: true
-        default: true
-      DROID_SPACES_MODE:
-        type: choice
-        description: "DroidSpaces 支持范围(core=官方GKI最小集, max=再加网络/文件系统/防火墙)//DroidSpaces scope"
-        required: true
-        default: max
-        options:
-          - max
-          - core
-      RE_KERNEL:
-        type: boolean
-        description: "是否添加Re-Kernel？//Add Re-Kernel?"
-        required: true
-        default: false
-      SUSFS_DEV:
-        type: boolean
-        description: "是否拉取SUSFS-DEV分支？//Pull the SUSFS-DEV branch?"
-        required: true
-        default: false
-      SPACE_NOCLEAN:
-        type: boolean
-        description: "是否停用空间清扫？//Disable workspace cleaning?"
-        required: true
-        default: false
-      BUILD_NOCACHE:
-        type: boolean
-        description: "是否停用此次缓存？//Disable caching for this build?"
-        required: true
-        default: false
+
+concurrency:
+  group: build-patched-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  packages: read
+
+env:
+  # 补丁的应用基线（官方仓库提交），补丁内容就是针对这个提交生成的。
+  BASE_SHA: caccb787c1a4189da3f917eb990fb949305e3899
+  UPSTREAM: https://github.com/wxxsfxyzm/InstallerX-Revived.git
 
 jobs:
   build:
-    name: ${{ github.event.inputs.FAST_BUILD == 'true' && ' [FAST]' || '' }}${{ contains(github.event.inputs.FILE, '_aosp') && ' [AOSP]' || '' }}${{ github.event.inputs.KSU_IMPL == 'FinaSU' && ' [FinaSU]' || ' [SukiSU]' }}${{ github.event.inputs.KPM == 'KPM' && ' [KPM]' || github.event.inputs.KPM == 'KPN' && ' [KPN]' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && ' [BBG]' || '' }}${{ github.event.inputs.SCHED_HMBIRD == 'true' && ' [HMBIRD]' || '' }}${{ github.event.inputs.DROID_SPACES == 'true' && ' [DS]' || '' }}${{ startsWith(github.event.inputs.ZRAM, '1/') && ' [ZRAM]' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && ' [REKER]' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && ' [LZ4UPD]' || '' }}For ${{ github.event.inputs.FILE }} ${{ github.event.inputs.SUFFIX }}
+    name: Apply patch and assemble
     runs-on: ubuntu-latest
-    env:
-      CCACHE_COMPILERCHECK: "none"
-      CCACHE_NOHASHDIR: "true"
-      CCACHE_NOHARDLINK: "true"
-      CCACHE_IS_KERNEL_COMPILING: "true"
-      CCACHE_MAXSIZE: 5G
+    timeout-minutes: 60
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Maximize Build Space
-        if: ${{ github.event.inputs.SPACE_NOCLEAN == 'false' }}
-        env:
-          ROOT_RESERVE_MB: '8192'
-          TEMP_RESERVE_MB: '2048'
-          REMOVE_DOTNET: 'true'
-          REMOVE_ANDROID: 'true'
-          REMOVE_HASKELL: 'true'
-          REMOVE_CODEQL: 'true'
-        run: bash scripts/maximize-build-space.sh
-
-      - name: Configure Git
-        run: |
-          git config --global user.name "Numbersf"
-          git config --global user.email "263623064@qq.com"
-          mkdir kernel_workspace && cd kernel_workspace
-
-          UPSTREAM_REPO="Numbersf/Action-Build"
-          UPSTREAM_BRANCH="SukiSU-Nova"
-          SELF_REPO="${{ github.repository }}"
-          SELF_BRANCH="${{ github.ref_name }}"
-
-          USE_REPO="$UPSTREAM_REPO"
-          USE_BRANCH="$UPSTREAM_BRANCH"
-
-          if [ "${SELF_REPO,,}" != "${UPSTREAM_REPO,,}" ]; then
-            git clone --filter=blob:none --no-checkout "https://github.com/${SELF_REPO}.git" -b "$SELF_BRANCH" probe
-            cd probe
-            git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
-            git fetch --filter=blob:none upstream "$UPSTREAM_BRANCH"
-
-            AHEAD=$(git rev-list --no-merges --count "upstream/${UPSTREAM_BRANCH}..HEAD")
-            echo "fork 独有的非 Merge 提交数: $AHEAD"
-
-            if [ "$AHEAD" -gt 0 ]; then
-              USE_REPO="$SELF_REPO"
-              USE_BRANCH="$SELF_BRANCH"
-            fi
-            cd .. && rm -rf probe
-          fi
-          echo "使用仓库: $USE_REPO @ $USE_BRANCH"
-          git clone "https://github.com/${USE_REPO}.git" -b "$USE_BRANCH" Action-Build
-
-      - name: Extract Manifest Info
-        id: extract_info
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE"
-          if [[ "$FILE" =~ ^(.+)_([a-zA-Z])$ ]]; then
-            FILE_CONF="${BASH_REMATCH[1]}"
-          else
-            FILE_CONF="$FILE"
-          fi
-          FILE_BASE=$(echo "$FILE_CONF" | sed -E 's/_bak//g; /_aosp/{s/_aosp//g;s/$/(AOSP)/;}; s/_([a-zA-Z0-9])/\U\1/g; s/^oneplus/OnePlus/; s/^realme/RealME/; s/^oppo/OPPO/')
-          mkdir -p ".repo/manifests_fallback"
-          XML_PATH=".repo/manifests_fallback/${FILE}.xml"
-          README_PATH=".repo/manifests_fallback/README.md"
-          echo "处理 FILE=$FILE, CONF=$FILE_CONF, BASE=$FILE_BASE"
-          echo "FILE_CONF=$FILE_CONF" >> $GITHUB_ENV
-          echo "FILE_BASE=$FILE_BASE" >> $GITHUB_ENV
-
-          # 动态调用源码清单仓库，仓库优先级：1️⃣ OnePlusOSS → 2️⃣ Dynamic → 3️⃣ Appendix
-          DYNAMIC_REPO_INPUT="${{ github.event.inputs.DYNAMIC_REPO }}"
-          declare -A REPOS
-          REPOS["OnePlusOSS"]="OnePlusOSS|kernel_manifest"
-          REPOS["Dynamic"]="${DYNAMIC_REPO_INPUT}|kernel_manifest"
-          REPOS["Appendix"]="Numbersf|Kernel_Manifest_Appendix"
-
-          FOUND_REPO=""
-          FOUND_BRANCH=""
-
-          check_repo() {
-            local ENTRY=$1
-            local OWNER=${ENTRY%%|*}
-            local REPO_NAME=${ENTRY##*|}
-
-            echo "🌐 尝试拉取 ${OWNER}/${REPO_NAME} 分支列表..."
-            BRANCHES=$(git ls-remote --heads https://github.com/${OWNER}/${REPO_NAME}.git | sed 's|.*refs/heads/||')
-
-            if [[ -z "$BRANCHES" ]]; then
-              echo "⚠️ ${OWNER}/${REPO_NAME} 分支列表获取失败，请尝试重新运行工作流。"
-              return 1
-            fi
-            for BRANCH in $BRANCHES; do
-              XML_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/${FILE}.xml"
-              README_URL="https://raw.githubusercontent.com/${OWNER}/${REPO_NAME}/${BRANCH}/README.md"
-
-              if curl -sf --head "$XML_URL" >/dev/null; then
-                echo "✅ 在 ${OWNER}/${REPO_NAME} 找到 ${FILE}.xml (分支: ${BRANCH})"
-                curl -s -o "$XML_PATH" "$XML_URL"
-                curl -s -o "$README_PATH" "$README_URL" || true
-
-                FOUND_REPO="$OWNER"
-                FOUND_REPO_NAME="$REPO_NAME"
-                FOUND_BRANCH="$BRANCH"
-
-                return 0
-              fi
-            done
-            return 1
-          }
-          if ! check_repo "${REPOS["OnePlusOSS"]}"; then
-            if ! check_repo "${REPOS["Dynamic"]}"; then
-              check_repo "${REPOS["Appendix"]}"
-            fi
-          fi
-          if [[ -z "$FOUND_REPO" || ! -s "$XML_PATH" ]]; then
-            echo "❌ 无法在任何仓库中找到 ${FILE}.xml"
-            exit 8
-          fi
-          echo "MANIFEST_REPO=$FOUND_REPO" >> "$GITHUB_ENV"
-          echo "MANIFEST_REPO_NAME=$FOUND_REPO_NAME" >> "$GITHUB_ENV"
-          echo "MANIFEST_BRANCH=$FOUND_BRANCH" >> "$GITHUB_ENV"
-
-          # 解析 revision 字符串
-          REVISION=$(grep -oP '<project[^>]+revision="\K[^"]+' "$XML_PATH" | head -n1 || true)
-          echo "解析 FILE 获取 CPU 和 ANDROID_VERSION..."
-          # 提取 CPU
-          CPU=$(echo "$REVISION" | sed -E 's#^(oneplus|realme|oppo)/([^_]+).*#\2#')
-          # 提取 ANDROID_VERSION
-          ANDROID_VERSION=$(echo "$REVISION" | grep -oP '\d+\.\d+(\.\d+)?')
-          if [[ -n "$CPU" && -n "$ANDROID_VERSION" ]]; then
-            echo "✅ CPU=$CPU, ANDROID_VERSION=$ANDROID_VERSION"
-            echo "CPU=$CPU" >> $GITHUB_ENV
-            echo "ANDROID_VERSION=$ANDROID_VERSION" >> $GITHUB_ENV
-            # 获取短位 Android 版本号
-            echo "ANDROID_SHORT_VERSION=${ANDROID_VERSION%%.*}" >> $GITHUB_ENV
-          else
-            echo "❌ 无法从 revision 中提取 CPU 或 ANDROID_VERSION"
-            exit 1
-          fi
-
-          echo "解析 README.md 获取 CPUD 和 BUILD_METHOD..."
-          if [[ -s "$README_PATH" ]]; then
-            BUILD_LINE=$(grep -m1 'oplus_build_kernel.sh' "$README_PATH" || true)
-            if [[ -n "$BUILD_LINE" ]]; then
-              CPUD=$(echo "$BUILD_LINE" | awk '{print $(NF-1)}')
-              BUILD_METHOD=$(echo "$BUILD_LINE" | awk '{print $NF}')
-              echo "✅ CPUD=$CPUD, BUILD_METHOD=$BUILD_METHOD"
-              echo "CPUD=$CPUD" >> $GITHUB_ENV
-              echo "BUILD_METHOD=$BUILD_METHOD" >> $GITHUB_ENV
-            else
-              echo "❌ README.md 中未找到构建命令"
-            fi
-          else
-            echo "❌ README.md 下载失败或为空"
-          fi
-
-          # 传递组合信息
-          echo "value=${FILE_BASE}_Android${ANDROID_VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Debug Show Selected Inputs
-        env:
-          BUILD_TIME: ${{ github.event.inputs.BUILD_TIME }}
-          SUFFIX: ${{ github.event.inputs.SUFFIX }}
-        run: |
-          echo "------------------------------"
-
-          echo "Selected CPU: ${{ env.CPU }}"
-          echo "Selected CPUD: ${{ env.CPUD }}"
-          echo "Selected ANDROID_VERSION: ${{ env.ANDROID_VERSION }}"
-          echo "Selected BUILD_METHOD: ${{ env.BUILD_METHOD }}"
-          echo "Selected FILE: ${{ github.event.inputs.FILE }}"
-          echo "Selected SUSFS_CI: ${{ github.event.inputs.SUSFS_CI }}"
-          if [ "${{ github.event.inputs.SUSFS_CI }}" != "N/A" ]; then
-            echo "::warning title=SUSFS Not Required::当前管理器已自带附加模块，无需启用 SUSFS 模块，强制启用可能导致不开机。"
-          fi
-          echo "Selected KPM: ${{ github.event.inputs.KPM }}"
-          echo "Selected KSU_IMPL: ${{ github.event.inputs.KSU_IMPL }}"
-          echo "Selected FINASU_REF: ${{ github.event.inputs.FINASU_REF }}"
-          echo "Selected FINASU_HOOK: ${{ github.event.inputs.FINASU_HOOK }}"
-          echo "Selected FINASU_MANAGER_APK: ${{ github.event.inputs.FINASU_MANAGER_APK }}"
-          echo "Custom SUSFS_META: ${{ github.event.inputs.SUSFS_META }}"
-          echo "Custom KSU_META: ${{ github.event.inputs.KSU_META }}"
-          echo "Selected ZRAM: ${{ github.event.inputs.ZRAM }}"
-          echo "Selected LSM_BBG: ${{ github.event.inputs.LSM_BBG }}"
-          echo "Selected NETFILTER: ${{ github.event.inputs.NETFILTER }}"
-          echo "Selected CCM: ${{ github.event.inputs.CCM }}"
-          echo "Selected NOMOUNT: ${{ github.event.inputs.NOMOUNT }}"
-          echo "Selected SUSFS_DEV: ${{ github.event.inputs.SUSFS_DEV }}"
-          echo "Selected FAST_BUILD: ${{ github.event.inputs.FAST_BUILD }}"
-          echo "Selected SCHED_HMBIRD: ${{ github.event.inputs.SCHED_HMBIRD }}"
-          echo "Selected UNICODE_BYPASS: ${{ github.event.inputs.UNICODE_BYPASS }}"
-          echo "Selected DROID_SPACES: ${{ github.event.inputs.DROID_SPACES }}"
-          echo "Selected RE_KERNEL: ${{ github.event.inputs.RE_KERNEL }}"
-          echo "Selected LZ4_UPDATE: ${{ github.event.inputs.LZ4_UPDATE }}"
-          echo "Custom BUILD_TIME: $BUILD_TIME"
-          echo -n "BUILD_TIME Unicode: "
-          CHECK_TEXT="$BUILD_TIME" python3 "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/check_unicode_format.py" --mode build_time
-          echo "Custom SUFFIX: $SUFFIX"
-          echo -n "SUFFIX Unicode: "
-          CHECK_TEXT="$SUFFIX" python3 "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/check_unicode_format.py" --mode suffix
-
-      - name: Validate Root Options
-        run: |
-          IMPL="${{ github.event.inputs.KSU_IMPL }}"
-          HOOK="${{ github.event.inputs.FINASU_HOOK }}"
-          SUSFS="${{ github.event.inputs.SUSFS_META }}"
-          KPM="${{ github.event.inputs.KPM }}"
-
-          if [ "$IMPL" = "FinaSU" ]; then
-            if [ "$SUSFS" != "-1" ] && [ "$HOOK" = "TRACEPOINT" ]; then
-              echo "::error title=配置冲突::FinaSU 开启 SUSFS 时只能使用 SUSFS Inline 后端（SUSFS 内核补丁直接引用 static_key_true 形式的 ksu_su_compat_enabled）。请把 FINASU_HOOK 改为 AUTO，或把 SUSFS_META 设为 -1 关闭 SUSFS。"
-              exit 1
-            fi
-            if [ "$KPM" != "N/A" ]; then
-              echo "::warning title=KPM::FinaSU 不实现 KPM/KPN，本次构建将忽略该选项"
-            fi
-            if [ "$SUSFS" = "-1" ]; then
-              echo "::warning title=SUSFS::SUSFS_META=-1，本次构建不包含 SUSFS"
-            fi
-          fi
-
-      - name: Check Disk Space
-        run: df -h
-
-      - name: Create and Enable 3G Swap
-        run: |
-          sudo swapoff -a
-          sudo fallocate -l 3G /swapfile
-          sudo chmod 600 /swapfile
-          sudo mkswap /swapfile
-          sudo swapon /swapfile
-          free -h
-
-      - name: Set Cache Environment
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
-        run: |
-          echo "CCACHE_DIR=$HOME/.ccache_${{ github.event.inputs.FILE }}" >> $GITHUB_ENV
-          mkdir -p "$HOME/.ccache_${{ github.event.inputs.FILE }}"
-          echo "set: $HOME/.ccache_${{ github.event.inputs.FILE }}"
-
-      - name: Fork Check
-        run: |
-          repo="${{ github.repository }}"; json=$(curl -s "https://api.github.com/repos/$repo")
-          parent=$(echo "$json" | grep -o '"full_name": *"[^"]*"' | head -n 2 | tail -n 1 | sed 's/.*"full_name": *"\([^"]*\)".*/\1/')
-          if [ -n "$parent" ] && [ "$parent" != "Numbersf/Action-Build" ]; then
-            echo "::warning title=Source Warning::您使用的内核编译地址为非官方源，可能导致运行失败或内核异常。"
-          fi
-
-      - name: Reject Check
-        run: |
-          REJ_CHECKER="$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/check_rejects.sh"
-          chmod +x "$REJ_CHECKER"
-          echo "REJ_CHECKER=$REJ_CHECKER" >> $GITHUB_ENV
-
-      - name: Restore APT Cache
-        id: apt-cache
-        uses: actions/cache@v5
-        with:
-          path: ~/.apt-pkg-cache
-          key: apt-cache-${{ runner.os }}-${{ github.ref_name }}-v6
-
-      - name: Install Dependencies
-        run: |
-          export APT_PACKAGES="python3 git curl libelf-dev build-essential flex bison libssl-dev libncurses-dev lz4 zlib1g-dev libxml2-utils rsync unzip gawk dos2unix kmod libdw-dev elfutils dwarves"
-          bash "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/cache_apt_pkgs.sh" ~/.apt-pkg-cache
-
-      - name: Setup Kotlin
-        run: |
-          KOTLIN_VERSION="2.4.10"
-          curl -sL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" -o kotlinc.zip
-          unzip -q kotlinc.zip -d "$HOME"
-          echo "$HOME/kotlinc/bin" >> "$GITHUB_PATH"
-
-      - name: Setup Ccache-ECS
-        run: |
-          LIB_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/lib"
-          sudo cp -f "$LIB_DIR/ccache" /usr/bin/ccache && sudo chmod +x /usr/bin/ccache
-
-      - name: Restore Ccache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
-        id: restore-ccache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ github.event.inputs.FILE }}-${{ env.BUILD_METHOD }}-${{ github.event.inputs.FAST_BUILD == 'true' && 'alpha' || 'beta' }}-17.0
-
-      - name: Restore ThinLTO Cache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' && github.event.inputs.FAST_BUILD == 'true' }}
-        id: restore-thinlto
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ github.workspace }}/kernel_workspace/.thinlto-cache
-          key: thinlto-${{ runner.os }}-${{ github.ref_name }}-${{ github.event.inputs.FILE }}-17.0
-
-      - name: Initialize Ccache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
-        run: |
-          INIT_FLAG="${{ env.CCACHE_DIR }}/.ccache_initialized"
-          if command -v ccache >/dev/null 2>&1; then
-            if [ ! -f "$INIT_FLAG" ]; then
-              echo "初始化 ccache (${{ env.CCACHE_DIR }})..."
-              mkdir -p "${{ env.CCACHE_DIR }}"
-              ccache -M ${{ env.CCACHE_MAXSIZE }}
-              touch "$INIT_FLAG"
-              echo "✅ ccache 初始化完成"
-            else
-              echo "✅ ccache 已初始化，跳过"
-            fi
-          else
-            echo "❌ 未安装 ccache，跳过"
-          fi
-          ccache -s
-
-      - name: Install Repo Tool
-        run: |
-          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/repo
-          chmod a+x ~/repo
-          sudo mv ~/repo /usr/local/bin/repo
-
-      - name: Initialize Repo and Sync
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
-        run: |
-          cd kernel_workspace
-          mkdir -p .repo/manifests
-          cp "$GITHUB_WORKSPACE/.repo/manifests_fallback/${FILE}.xml" ".repo/manifests/${FILE}.xml"
-          BASE_URL="https://github.com/${MANIFEST_REPO}/${MANIFEST_REPO_NAME}.git"
-
-          echo "使用$MANIFEST_REPO/$MANIFEST_REPO_NAME($MANIFEST_BRANCH)初始化仓库..."
-          repo init -u "$BASE_URL" -b "$MANIFEST_BRANCH" -m "${FILE}.xml" --depth=1 --no-clone-bundle --no-tags
-          sed -i -e '/prebuilts\/asuite"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' -e '/tools\/tradefederation\/prebuilts"/{/ks-kernel\.lnx\.5\.0\.r3-rel/d}' ".repo/manifests/${FILE}.xml"
-          repo sync -c -j$(nproc) --no-clone-bundle --no-tags --force-sync
-
-          KERNEL_REPOS=""
-          KERNEL_REPOS_PATH=$(find . -type f -name "build.config.msm.common" | head -n 1)
-          if [[ -n "$KERNEL_REPOS_PATH" ]]; then
-            KERNEL_REPOS=$(echo "${KERNEL_REPOS_PATH#./}" | cut -d/ -f2)
-            echo "✅ 发现 build.config.msm.common: $KERNEL_REPOS_PATH"
-            echo "✅ KERNEL_REPOS=$KERNEL_REPOS"
-            echo "KERNEL_REPOS=$KERNEL_REPOS" >> "$GITHUB_ENV"
-          else
-            echo "❎ 未找到 build.config.msm.common，可能是天玑清单或纯 Kleaf 构建结构"
-          fi
-
-          # 移除 ABI 保护
-          for dir in kernel_platform/common kernel_platform/$KERNEL_REPOS; do
-            if [ -e "$dir/BUILD.bazel" ]; then
-              sed -i '/^[[:space:]]*"protected_exports_list"[[:space:]]*:[[:space:]]*"android\/abi_gki_protected_exports_aarch64",$/d' "$dir/BUILD.bazel"
-            fi
-            rm -f "$dir/android/abi_gki_protected_exports_"* 2>/dev/null || echo "No protected exports in $dir"
-          done
-
-          # 移除构建审查
-          if grep -q 'check_defconfig' kernel_platform/common/build.config.gki; then
-            sed -i 's/check_defconfig//' kernel_platform/common/build.config.gki
-          fi
-          if grep -q 'check_defconfig = None,' kernel_platform/build/kernel/kleaf/common_kernels.bzl; then
-            sed -i 's/check_defconfig = None,/check_defconfig = "disabled",/' kernel_platform/build/kernel/kleaf/common_kernels.bzl
-            sed -i 's/if check_defconfig == None:/if False:  # check_defconfig == None:/' kernel_platform/build/kernel/kleaf/common_kernels.bzl
-          fi
-
-      - name: Kernel Version Handling
-        run: |
-          cd kernel_workspace/kernel_platform
-          # 获取内核 Android 版本号(KANDROID_VERSION)以及内核版本号(KERNEL_VERSION 2位)
-          for f in ./common/build.config.constants ./common/build.config.common; do
-            if [ -f "$f" ]; then
-              KMI=$(grep -m1 '^BRANCH=' "$f" | cut -d= -f2)
-              [ -n "$KMI" ] && break
-            fi
-          done
-          if [[ -z "$KMI" && -n "$KERNEL_REPOS" ]]; then
-            KMI=$(grep -m1 '^android' "./$KERNEL_REPOS/android/ACK_SHA" | cut -d- -f1,2)
-          fi
-          if [ -n "$KMI" ]; then
-            echo "KMI=$KMI" >> $GITHUB_ENV
-            echo "KANDROID_VERSION=${KMI%-*}" >> $GITHUB_ENV
-            echo "KERNEL_VERSION=${KMI#*-}" >> $GITHUB_ENV
-          else
-            echo "No KMI found in build.config* and ACK_SHA files"
-          fi
-
-          # 从 Makefile 获取完整内核版本号 (CD) 并拆分
-          VERSIONLEVEL=$(awk '/^VERSION =/ {print $3}' ./common/Makefile)
-          PATCHLEVEL=$(awk '/^PATCHLEVEL =/ {print $3}' ./common/Makefile)
-          SUBLEVEL=$(awk '/^SUBLEVEL =/ {print $3}' ./common/Makefile)
-          echo "VERSIONLEVEL=$VERSIONLEVEL" >> $GITHUB_ENV
-          echo "PATCHLEVEL=$PATCHLEVEL" >> $GITHUB_ENV
-          # SUBLEVEL 仅传递修改前的值，因为伪装并不影响原源码状态
-          echo "SUBLEVEL=$SUBLEVEL" >> $GITHUB_ENV
-          ORIG_VERSION=$(awk '/^VERSION =/ {v=$3} /^PATCHLEVEL =/ {p=$3} /^SUBLEVEL =/ {s=$3} END {print v"."p"."s}' ./common/Makefile)
-
-          # 强制修改 SUBLEVEL (内核等级)
-          RESUBLEVEL="${{ github.event.inputs.RESUBLEVEL }}"
-          if [ -n "$RESUBLEVEL" ]; then
-            echo "修改 SUBLEVEL 为 $RESUBLEVEL"
-            sed -i "s/^SUBLEVEL[[:space:]]*=[[:space:]]*.*/SUBLEVEL = $RESUBLEVEL/" ./common/Makefile
-          else
-            echo "未指定 SUBLEVEL，保持默认"
-          fi
-
-          # 读取修改后的版本
-          NEW_VERSION=$(awk '/^VERSION =/ {v=$3} /^PATCHLEVEL =/ {p=$3} /^SUBLEVEL =/ {s=$3} END {print v"."p"."s}' ./common/Makefile)
-          # CKERNEL_VERSION(3位)：被修改之后或者未经过修改的完整内核版本号，用于欺骗系统
-          # DKERNEL_VERSION(3位)：被修改之前的完整内核版本号，真实值
-          if [ "$ORIG_VERSION" != "$NEW_VERSION" ]; then
-            echo "Kernel Version:$ORIG_VERSION->$NEW_VERSION"
-            echo "CKERNEL_VERSION=$NEW_VERSION" >> $GITHUB_ENV
-            echo "DKERNEL_VERSION=$ORIG_VERSION" >> $GITHUB_ENV
-          else
-            echo "Kernel Version:$ORIG_VERSION No changes"
-            echo "CKERNEL_VERSION=$ORIG_VERSION" >> $GITHUB_ENV
-          fi
-
-          # 内核版本的数字转换，仅前两位不包含 SUBLEVEL
-          echo "KERNEL_SHORT_PATCH_VERSION=$(echo $NEW_VERSION | cut -d. -f1,2 | tr '.' '_')" >> $GITHUB_ENV
-
-      - name: Rust Version Handling
-        run: |
-          cd kernel_workspace/kernel_platform
-          # 从 build.config.constants 读取 RUSTC_VERSION
-          RUSTC_VERSION=""
-          if [[ -f ./common/build.config.constants ]]; then
-            RUSTC_VERSION=$(grep '^RUSTC_VERSION=' ./common/build.config.constants | cut -d'=' -f2 || true)
-          fi
-          if [[ -n "$RUSTC_VERSION" ]]; then
-            echo "✅ RUSTC_VERSION(原始)=$RUSTC_VERSION"
-            RUSTC_DIR_VERSION=$(echo "$RUSTC_VERSION" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+')
-            if [[ -z "$RUSTC_DIR_VERSION" ]]; then
-              RUSTC_DIR_VERSION="$RUSTC_VERSION"
-            fi
-            echo "✅ RUSTC_DIR_VERSION(用于目录匹配)=$RUSTC_DIR_VERSION"
-            echo "RUSTC_VERSION=$RUSTC_VERSION" >> $GITHUB_ENV
-            echo "RUSTC_DIR_VERSION=$RUSTC_DIR_VERSION" >> $GITHUB_ENV
-            echo "ENABLE_RUST=true" >> $GITHUB_ENV
-          else
-            echo "✅ RUSTC_VERSION 未找到，Rust 编译已禁用"
-            echo "ENABLE_RUST=false" >> $GITHUB_ENV
-          fi
-
-      # 自定义内核后缀
-      - name: Custom Kernel Suffix if set
-        if: ${{ github.event.inputs.SUFFIX != '' && github.event.inputs.SUFFIX != '-1' }}
-        run: |
-          cd kernel_workspace/kernel_platform
-          SUFFIX="${{ github.event.inputs.SUFFIX }}"
-          FAST_BUILD="${{ github.event.inputs.FAST_BUILD }}"
-
-          for f in ./common/scripts/setlocalversion ./"$KERNEL_REPOS"/scripts/setlocalversion ./external/dtc/scripts/setlocalversion; do
-            [ -f "$f" ] || continue
-            echo "Modifying: $f"
-
-            # Remove -dirty
-            sed -i 's/ -dirty//g' "$f"
-            sed -i '$i res=$(echo "$res" | sed '\''s/-dirty//g'\'')' "$f"
-
-            if grep -q 'KERNELVERSION.*scm_version' "$f"; then
-              echo "Detected NEW setlocalversion format"
-              sed -i "s|echo \"\${KERNELVERSION}.*scm_version}\"|echo \"\${KERNELVERSION}-${KANDROID_VERSION}-${SUFFIX}\"|" "$f"
-            elif grep -q 'echo "\$res"' "$f"; then
-              echo "Detected OLD setlocalversion format"
-              if [ "$FAST_BUILD" = "true" ]; then
-                echo "FAST_BUILD enabled: using static res"
-                sed -i "s/^res=.*/res=\"-${KANDROID_VERSION}-${SUFFIX}\"/" "$f"
-              else
-                echo "Standard build: injecting suffix via cut/echo"
-                if [[ -f ./build_with_bazel.py ]]; then
-                  echo "使用官方脚本编译且当使用 build_with_bazel 时，可能受特殊符号数量限制，编译失败请修改"
-                  echo "When using the official script and building with build_with_bazel, the build may fail due to a limit on the number of special characters. Please modify the configuration if that happens."
-                fi
-                tac "$f" | sed "0,/echo \"\\\$res\"/s//res=\\\$(echo \\\$res | cut -d- -f1-2)-${SUFFIX}; echo \"\\\$res\";/" | tac > "$f.tmp" && mv "$f.tmp" "$f"
-              fi
-            else
-              echo "Unknown format, appending echo manually"
-              echo "echo \"\$res-${SUFFIX}\"" >> "$f"
-            fi
-            chmod +x "$f"
-          done
-
-      # 伪官方格式的随机后缀（仅在 SUFFIX 未设置时生效）*
-      - name: Custom Kernel Random Suffix if empty
-        if: ${{ github.event.inputs.SUFFIX == '' }}
-        run: |
-          cd kernel_workspace/kernel_platform
-          FAST_BUILD="${{ github.event.inputs.FAST_BUILD }}"
-
-          # 生成随机数字和随机hash
-          RANDOM_DIGIT=$(od -An -N1 -tu1 < /dev/urandom | tr -d '[:space:]' | awk '{print $1 % 11}')
-          RANDOM_HASH=$(od -An -N7 -tx1 /dev/urandom | tr -d ' \n')
-          RANDOM_SUFFIX="${RANDOM_DIGIT}-o-g${RANDOM_HASH}"
-
-          for f in ./common/scripts/setlocalversion ./"$KERNEL_REPOS"/scripts/setlocalversion ./external/dtc/scripts/setlocalversion; do
-            [ -f "$f" ] || continue
-            echo "Modifying: $f"
-
-            # Remove -dirty
-            sed -i 's/ -dirty//g' "$f"
-            sed -i '$i res=$(echo "$res" | sed '\''s/-dirty//g'\'')' "$f"
-
-            if grep -q 'KERNELVERSION.*scm_version' "$f"; then
-              echo "Detected NEW setlocalversion format"
-              sed -i "s|echo \"\${KERNELVERSION}.*scm_version}\"|echo \"\${KERNELVERSION}-${KANDROID_VERSION}-${RANDOM_SUFFIX}\"|" "$f"
-            elif grep -q 'echo "\$res"' "$f"; then
-              echo "Detected OLD setlocalversion format"
-              if [ "$FAST_BUILD" = "true" ]; then
-                echo "FAST_BUILD enabled: using static res with random suffix"
-                sed -i "s/^res=.*/res=\"-${KANDROID_VERSION}-${RANDOM_SUFFIX}\"/" "$f"
-              else
-                echo "Standard build: injecting random suffix via cut/echo"
-                tac "$f" | sed "0,/echo \"\\\$res\"/s//res=\\\$(echo \\\$res | cut -d- -f1-2)-${RANDOM_SUFFIX}; echo \"\\\$res\";/" | tac > "$f.tmp" && mv "$f.tmp" "$f"
-              fi
-            else
-              echo "Unknown format, appending echo manually"
-              echo "echo \"\$res-${RANDOM_SUFFIX}\"" >> "$f"
-            fi
-            chmod +x "$f"
-          done
-
-      - name: Add SukiSU Nova
-        if: ${{ github.event.inputs.KSU_IMPL == 'SukiSU-Nova' }}
-        run: |
-          cd kernel_workspace/kernel_platform
-          KSU_META="${{ github.event.inputs.KSU_META }}"
-
-          # 必须包含两个分隔符（至少四个字段）
-          if [[ "$(grep -o '/' <<< "$KSU_META" | wc -l)" -lt 3 ]]; then
-            echo "错误: KSU_META 参数缺少必要的分隔符 '/'，格式应为: 管理器分支名/内置分支名/自定义标识(可省略)/提交hash(可省略)"
-            exit 10
-          fi
-
-          # 解析字段：分支 / 自定义标识 / 手动 hash
-          IFS='/' read -r KSU_MANAGER_BRANCH KSU_BUILTIN_BRANCH KSU_CUSTOM_TAG MANUAL_HASH <<< "$KSU_META"
-          echo "KSU_MANAGER_BRANCH=$KSU_MANAGER_BRANCH" >> $GITHUB_ENV
-          echo "KSU_BUILTIN_BRANCH=$KSU_BUILTIN_BRANCH" >> $GITHUB_ENV
-          [[ -n "$KSU_CUSTOM_TAG" ]] && echo "自定义版本标识: $KSU_CUSTOM_TAG" || echo "自定义版本标识: 未启用"
-          [[ -n "$MANUAL_HASH" ]] && echo "手动指定 hash: $MANUAL_HASH" || echo "手动指定 hash: 未启用"
-
-          curl -LSs "https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/${KSU_MANAGER_BRANCH}/kernel/setup.sh" | bash -s "$KSU_BUILTIN_BRANCH"
-          if [ -d common/drivers ]; then
-            DRV=common/drivers
-          else
-            DRV=drivers
-          fi
-          KSU_DIR=$(dirname "$(realpath "$DRV/kernelsu")")
-          echo "KSU_DIR=$KSU_DIR" >> "$GITHUB_ENV"
-          cd "$KSU_DIR"
-
-          # 如果指定了手动 hash，就切换到该提交
-          if [[ -n "$MANUAL_HASH" ]]; then
-            git fetch origin "$KSU_BUILTIN_BRANCH" --depth=50
-            git checkout "$MANUAL_HASH"
-            SHORT_HASH=${MANUAL_HASH:0:8}
-          fi
-
-          KSU_VERSION_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/SukiSU-Nova/SukiSU-Nova/releases/latest | sed -E 's#.*/tag/v?##' | grep -E '^[0-9]+(\.[0-9]+)*$' || true); KSU_VERSION_TAG=$(printf '%s\n' "$KSU_VERSION_TAG" "3.0.0" | sort -V | tail -n1)
-          echo "KSU_VERSION_TAG=$KSU_VERSION_TAG" >> $GITHUB_ENV
-
-          GIT_HASH=$(git rev-parse --short HEAD)
-          echo "GIT_HASH=$GIT_HASH"
-
-          # 组装版本号
-          if [[ -n "$MANUAL_HASH" ]]; then
-            USE_HASH="$SHORT_HASH"
-          else
-            USE_HASH="$GIT_HASH"
-          fi
-          if [[ -z "$KSU_CUSTOM_TAG" ]]; then
-            VERSION_FULL="v$KSU_VERSION_TAG-$USE_HASH@$KSU_BUILTIN_BRANCH"
-          else
-            VERSION_FULL="v$KSU_VERSION_TAG-$KSU_CUSTOM_TAG@$KSU_BUILTIN_BRANCH[$USE_HASH]"
-          fi
-
-          ESC_VERSION_FULL=$(printf '%s' "$VERSION_FULL" | sed 's/[&|\\/]/\\&/g')
-          ESC_KSU_VERSION_TAG=$(printf '%s' "$KSU_VERSION_TAG" | sed 's/[&|\\/]/\\&/g')
-
-          if grep -q '^KSU_VERSION_FULL := ' kernel/kbuild-config/version.mk; then
-            sed -i "s|^KSU_VERSION_FULL := .*|KSU_VERSION_FULL := $ESC_VERSION_FULL|" kernel/kbuild-config/version.mk
-          else
-            awk -v full="$VERSION_FULL" '
-              /^REPO_OWNER :=/ && !done {
-                print
-                print ""
-                print "KSU_VERSION_FULL := " full
-                done=1
-                next
-              }
-              { print }
-            ' kernel/kbuild-config/version.mk > kernel/kbuild-config/version.mk.tmp && mv kernel/kbuild-config/version.mk.tmp kernel/kbuild-config/version.mk
-          fi
-
-          if grep -q '^KSU_VERSION_API := ' kernel/kbuild-config/version.mk; then
-            sed -i "s|^KSU_VERSION_API := .*|KSU_VERSION_API := $ESC_KSU_VERSION_TAG|" kernel/kbuild-config/version.mk
-          fi
-
-          KSU_VERSION=$(expr $(git rev-list --count "$KSU_MANAGER_BRANCH" 2>/dev/null || echo 13000) + 30996)
-          echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
-
-          echo "::group::最终 version.mk 中版本信息及部分调试结果预览"
-          grep -nE '^(REPO_OWNER|REPO_NAME|REPO_BRANCH|KSU_VERSION_API|KSU_VERSION_FULL|VERSION_TAG|GIT_BIN|CURL_BIN)' kernel/kbuild-config/version.mk
-          echo "::endgroup::"
-
-      - name: Add FinaSU
-        if: ${{ github.event.inputs.KSU_IMPL == 'FinaSU' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REF_INPUT: ${{ github.event.inputs.FINASU_REF }}
-          BUNDLE_MANAGER: ${{ github.event.inputs.FINASU_MANAGER_APK }}
+      - name: Clone upstream source
         run: |
           set -euo pipefail
-          WS="$GITHUB_WORKSPACE/kernel_workspace"
-          cd "$WS"
-
-          api() {
-            if [ -n "${GH_TOKEN:-}" ]; then
-              curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$@"
-            else
-              curl -fsSL -H "Accept: application/vnd.github+json" "$@"
-            fi
-          }
-
-          # 1) 解析构建版本：留空即自动取最新 Release，保证每次产出的内核都带最新 FinaSU
-          REF="$REF_INPUT"
-          LATEST_TAG=$(api "https://api.github.com/repos/LyraVoid/FinaSU/releases/latest" | jq -r '.tag_name // empty' || true)
-          if [ -z "$REF" ] || [ "$REF" = "latest" ]; then
-            REF="${LATEST_TAG:-master}"
-            echo "未指定 FinaSU 版本，自动使用最新发布: $REF"
+          git clone --quiet "$UPSTREAM" .
+          if git checkout -q "$BASE_SHA" 2>/dev/null; then
+            echo "Checked out patch baseline ${BASE_SHA}"
+          else
+            echo "::warning::Baseline ${BASE_SHA} not found, building the current default branch instead"
+            git checkout -q "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
           fi
+          git rev-parse --short=7 HEAD
 
-          # 2) 拉取源码（保留完整历史，Kbuild 依赖 git rev-list 生成版本串）
-          rm -rf FinaSU
-          git clone https://github.com/LyraVoid/FinaSU.git FinaSU
-          cd FinaSU
-          if ! git checkout "$REF" 2>/dev/null; then
-            git fetch origin "$REF" && git checkout FETCH_HEAD
+      # 补丁以 base64 内嵌：base64 字符集不含 $ 和 { }，
+      # 因此不会被 GitHub Actions 的 ${{ }} 表达式替换破坏。
+      - name: Apply embedded patch
+        env:
+          PATCH_B64: |
+            ZGlmZiAtLWdpdCBhLy5naXRodWIvd29ya2Zsb3dzL2J1aWxkLWFway55bWwgYi8uZ2l0aHViL3dvcmtmbG93cy9idWlsZC1h
+            cGsueW1sCm5ldyBmaWxlIG1vZGUgMTAwNjQ0CmluZGV4IDAwMDAwMDAuLjMxYzZhZmUKLS0tIC9kZXYvbnVsbAorKysgYi8u
+            Z2l0aHViL3dvcmtmbG93cy9idWlsZC1hcGsueW1sCkBAIC0wLDAgKzEsMTk3IEBACituYW1lOiBCdWlsZCBBUEsKKworIyBN
+            YW51YWwgb25lLWNsaWNrIHBhY2thZ2luZy4gVW5saWtlIHRoZSByZWxlYXNlIHdvcmtmbG93cywgdGhpcyBkb2VzIG5vdCB0
+            b3VjaAorIyB0YWdzIG9yIHJlbGVhc2VzIGFuZCBkb2VzIG5vdCByZXF1aXJlIGFueSByZXBvc2l0b3J5IHNlY3JldDogd2hl
+            biBubyBzaWduaW5nCisjIGtleSBpcyBjb25maWd1cmVkIHRoZSBidWlsZCBmYWxscyBiYWNrIHRvIHRoZSBkZWJ1ZyBrZXlz
+            dG9yZSAoc3RpbGwgaW5zdGFsbGFibGUpLgorb246CisgIHdvcmtmbG93X2Rpc3BhdGNoOgorICAgIGlucHV0czoKKyAgICAg
+            IGZsYXZvcjoKKyAgICAgICAgZGVzY3JpcHRpb246ICdCdWlsZCBmbGF2b3InCisgICAgICAgIHJlcXVpcmVkOiB0cnVlCisg
+            ICAgICAgIGRlZmF1bHQ6ICdQcmV2aWV3JworICAgICAgICB0eXBlOiBjaG9pY2UKKyAgICAgICAgb3B0aW9uczoKKyAgICAg
+            ICAgICAtIFByZXZpZXcKKyAgICAgICAgICAtIFVuc3RhYmxlCisgICAgICAgICAgLSBTdGFibGUKKyAgICAgIGJ1aWxkX3R5
+            cGU6CisgICAgICAgIGRlc2NyaXB0aW9uOiAnQnVpbGQgdHlwZScKKyAgICAgICAgcmVxdWlyZWQ6IHRydWUKKyAgICAgICAg
+            ZGVmYXVsdDogJ3JlbGVhc2UnCisgICAgICAgIHR5cGU6IGNob2ljZQorICAgICAgICBvcHRpb25zOgorICAgICAgICAgIC0g
+            cmVsZWFzZQorICAgICAgICAgIC0gZGVidWcKKyAgICAgIGFwcF9pZDoKKyAgICAgICAgZGVzY3JpcHRpb246ICdPcHRpb25h
+            bCBhcHBsaWNhdGlvbklkIG92ZXJyaWRlICh1c2UgYSBjdXN0b20gb25lIHRvIGluc3RhbGwgYWxvbmdzaWRlIHRoZSBvZmZp
+            Y2lhbCBidWlsZCknCisgICAgICAgIHJlcXVpcmVkOiBmYWxzZQorICAgICAgICBkZWZhdWx0OiAnJworICBwdXNoOgorICAg
+            IHRhZ3M6CisgICAgICAtICdidWlsZC0qJworCitjb25jdXJyZW5jeToKKyAgZ3JvdXA6IGJ1aWxkLWFway0ke3sgZ2l0aHVi
+            LnJlZiB9fQorICBjYW5jZWwtaW4tcHJvZ3Jlc3M6IHRydWUKKworcGVybWlzc2lvbnM6CisgIGNvbnRlbnRzOiByZWFkCisg
+            IHBhY2thZ2VzOiByZWFkCisKK2pvYnM6CisgIGJ1aWxkOgorICAgIG5hbWU6IEFzc2VtYmxlIEFQSworICAgIHJ1bnMtb246
+            IHVidW50dS1sYXRlc3QKKyAgICB0aW1lb3V0LW1pbnV0ZXM6IDQ1CisKKyAgICBzdGVwczoKKyAgICAgIC0gbmFtZTogQ2hl
+            Y2tvdXQgY29kZQorICAgICAgICB1c2VzOiBhY3Rpb25zL2NoZWNrb3V0QHY3CisgICAgICAgIHdpdGg6CisgICAgICAgICAg
+            ZmV0Y2gtZGVwdGg6IDAKKyAgICAgICAgICBwZXJzaXN0LWNyZWRlbnRpYWxzOiBmYWxzZQorCisgICAgICAtIG5hbWU6IFJl
+            c29sdmUgYnVpbGQgaW5wdXRzCisgICAgICAgIGlkOiBjZmcKKyAgICAgICAgcnVuOiB8CisgICAgICAgICAgRkxBVk9SPSIk
+            e3sgaW5wdXRzLmZsYXZvciB9fSIKKyAgICAgICAgICBCVUlMRF9UWVBFPSIke3sgaW5wdXRzLmJ1aWxkX3R5cGUgfX0iCisg
+            ICAgICAgICAgQVBQX0lEPSIke3sgaW5wdXRzLmFwcF9pZCB9fSIKKworICAgICAgICAgICMgRmFsbGJhY2tzIGZvciB0YWcg
+            cHVzaGVzLCB3aGVyZSB3b3JrZmxvd19kaXNwYXRjaCBpbnB1dHMgYXJlIGVtcHR5LgorICAgICAgICAgIEZMQVZPUj0iJHtG
+            TEFWT1I6LVByZXZpZXd9IgorICAgICAgICAgIEJVSUxEX1RZUEU9IiR7QlVJTERfVFlQRTotcmVsZWFzZX0iCisKKyAgICAg
+            ICAgICBjYXNlICIkRkxBVk9SIiBpbgorICAgICAgICAgICAgUHJldmlld3xVbnN0YWJsZXxTdGFibGUpIDs7CisgICAgICAg
+            ICAgICAqKSBlY2hvICI6OmVycm9yOjpVbmtub3duIGZsYXZvcjogJEZMQVZPUiI7IGV4aXQgMSA7OworICAgICAgICAgIGVz
+            YWMKKyAgICAgICAgICBjYXNlICIkQlVJTERfVFlQRSIgaW4KKyAgICAgICAgICAgIHJlbGVhc2V8ZGVidWcpIDs7CisgICAg
+            ICAgICAgICAqKSBlY2hvICI6OmVycm9yOjpVbmtub3duIGJ1aWxkIHR5cGU6ICRCVUlMRF9UWVBFIjsgZXhpdCAxIDs7Cisg
+            ICAgICAgICAgZXNhYworCisgICAgICAgICAgVEFTSz0iYXNzZW1ibGUke0ZMQVZPUn0ke0JVSUxEX1RZUEVefSIKKyAgICAg
+            ICAgICBTSE9SVF9TSEE9JChnaXQgcmV2LXBhcnNlIC0tc2hvcnQ9NyBIRUFEKQorCisgICAgICAgICAgZWNobyAiZmxhdm9y
+            PSRGTEFWT1IiID4+ICIkR0lUSFVCX09VVFBVVCIKKyAgICAgICAgICBlY2hvICJidWlsZF90eXBlPSRCVUlMRF9UWVBFIiA+
+            PiAiJEdJVEhVQl9PVVRQVVQiCisgICAgICAgICAgZWNobyAidGFzaz0kVEFTSyIgPj4gIiRHSVRIVUJfT1VUUFVUIgorICAg
+            ICAgICAgIGVjaG8gInNob3J0X3NoYT0kU0hPUlRfU0hBIiA+PiAiJEdJVEhVQl9PVVRQVVQiCisgICAgICAgICAgZWNobyAi
+            YXBwX2lkPSRBUFBfSUQiID4+ICIkR0lUSFVCX09VVFBVVCIKKyAgICAgICAgICBlY2hvICJhcHBfaWRfbGFiZWw9JHtBUFBf
+            SUQ6LTxkZWZhdWx0Pn0iID4+ICIkR0lUSFVCX09VVFBVVCIKKyAgICAgICAgICBlY2hvICJCdWlsZGluZyAkVEFTSyAoYXBw
+            SWQgb3ZlcnJpZGU6ICR7QVBQX0lEOi08ZGVmYXVsdD59KSIKKworICAgICAgLSBuYW1lOiBTZXQgdXAgSkRLIDI1CisgICAg
+            ICAgIHVzZXM6IGFjdGlvbnMvc2V0dXAtamF2YUB2NgorICAgICAgICB3aXRoOgorICAgICAgICAgIGRpc3RyaWJ1dGlvbjog
+            J3p1bHUnCisgICAgICAgICAgamF2YS12ZXJzaW9uOiAnMjUnCisKKyAgICAgIC0gbmFtZTogU2V0dXAgR3JhZGxlCisgICAg
+            ICAgIHVzZXM6IGdyYWRsZS9hY3Rpb25zL3NldHVwLWdyYWRsZUB2NgorICAgICAgICB3aXRoOgorICAgICAgICAgIGJ1aWxk
+            LXNjYW4tdGVybXMtb2YtdXNlLXVybDogImh0dHBzOi8vZ3JhZGxlLmNvbS9oZWxwL2xlZ2FsLXRlcm1zLW9mLXVzZSIKKyAg
+            ICAgICAgICBidWlsZC1zY2FuLXRlcm1zLW9mLXVzZS1hZ3JlZTogInllcyIKKyAgICAgICAgICBidWlsZC1zY2FuLXB1Ymxp
+            c2g6IGZhbHNlCisgICAgICAgICAgY2FjaGUtcmVhZC1vbmx5OiBmYWxzZQorCisgICAgICAtIG5hbWU6IEdyYW50IGV4ZWN1
+            dGUgcGVybWlzc2lvbiBmb3IgZ3JhZGxldworICAgICAgICBydW46IGNobW9kICt4IC4vZ3JhZGxldworCisgICAgICAjIE9w
+            dGlvbmFsOiBvbmx5IHJ1bnMgd2hlbiB0aGUgc2lnbmluZyBzZWNyZXRzIGV4aXN0LCBleGFjdGx5IGxpa2UgdGhlCisgICAg
+            ICAjIHJlbGVhc2Ugd29ya2Zsb3dzLiBXaXRob3V0IHRoZW0gR3JhZGxlIHNpZ25zIHdpdGggdGhlIGRlYnVnIGtleXN0b3Jl
+            LgorICAgICAgLSBuYW1lOiBEZWNvZGUgYW5kIHNldCB1cCBzaWduaW5nIGtleQorICAgICAgICBpZDogc2lnbmluZworICAg
+            ICAgICBlbnY6CisgICAgICAgICAgU0lHTklOR19LRVlfU1RPUkVfQkFTRTY0OiAke3sgc2VjcmV0cy5TSUdOSU5HX0tFWV9T
+            VE9SRV9CQVNFNjQgfX0KKyAgICAgICAgICBTSUdOSU5HX1NUT1JFX1BBU1NXT1JEOiAke3sgc2VjcmV0cy5TSUdOSU5HX1NU
+            T1JFX1BBU1NXT1JEIH19CisgICAgICAgICAgU0lHTklOR19LRVlfQUxJQVM6ICR7eyBzZWNyZXRzLlNJR05JTkdfS0VZX0FM
+            SUFTIH19CisgICAgICAgICAgU0lHTklOR19LRVlfUEFTU1dPUkQ6ICR7eyBzZWNyZXRzLlNJR05JTkdfS0VZX1BBU1NXT1JE
+            IH19CisgICAgICAgIHJ1bjogfAorICAgICAgICAgIGlmIFsgLXogIiR7U0lHTklOR19TVE9SRV9QQVNTV09SRDotfSIgXSB8
+            fCBbIC16ICIke1NJR05JTkdfS0VZX1NUT1JFX0JBU0U2NDotfSIgXSB8fCBbIC16ICIke1NJR05JTkdfS0VZX1BBU1NXT1JE
+            Oi19IiBdIHx8IFsgLXogIiR7U0lHTklOR19LRVlfQUxJQVM6LX0iIF07IHRoZW4KKyAgICAgICAgICAgIGVjaG8gIk5vIHNp
+            Z25pbmcgc2VjcmV0cyBjb25maWd1cmVkLCBHcmFkbGUgd2lsbCB1c2UgdGhlIGRlYnVnIGtleXN0b3JlLiIKKyAgICAgICAg
+            ICAgIGVjaG8gInNpZ25lZD1kZWJ1ZyIgPj4gIiRHSVRIVUJfT1VUUFVUIgorICAgICAgICAgICAgZXhpdCAwCisgICAgICAg
+            ICAgZmkKKyAgICAgICAgICBlY2hvICJzaWduZWQ9Y3VzdG9tIiA+PiAiJEdJVEhVQl9PVVRQVVQiCisgICAgICAgICAgbWtk
+            aXIgLXAga2V5c3RvcmUKKyAgICAgICAgICBlY2hvICIke1NJR05JTkdfS0VZX1NUT1JFX0JBU0U2NH0iIHwgYmFzZTY0IC0t
+            ZGVjb2RlID4ga2V5c3RvcmUvY2kuamtzCisgICAgICAgICAgZWNobyAic3RvcmVGaWxlPWtleXN0b3JlL2NpLmprcyIgPiBr
+            ZXlzdG9yZS5wcm9wZXJ0aWVzCisgICAgICAgICAgZWNobyAia2V5QWxpYXM9JHtTSUdOSU5HX0tFWV9BTElBU30iID4+IGtl
+            eXN0b3JlLnByb3BlcnRpZXMKKyAgICAgICAgICBlY2hvICJrZXlQYXNzd29yZD0ke1NJR05JTkdfS0VZX1BBU1NXT1JEfSIg
+            Pj4ga2V5c3RvcmUucHJvcGVydGllcworICAgICAgICAgIGVjaG8gInN0b3JlUGFzc3dvcmQ9JHtTSUdOSU5HX1NUT1JFX1BB
+            U1NXT1JEfSIgPj4ga2V5c3RvcmUucHJvcGVydGllcworCisgICAgICAtIG5hbWU6IEJ1aWxkIEFQSworICAgICAgICBlbnY6
+            CisgICAgICAgICAgIyBHaXRIdWIgUGFja2FnZXMgKG1pdWl4KSByZXF1aXJlcyBhdXRoZW50aWNhdGlvbiBldmVuIGZvciBw
+            dWJsaWMgcGFja2FnZXMuCisgICAgICAgICAgIyBQQUNLQUdFU19UT0tFTiBpcyBhbiBvcHRpb25hbCBQQVQgd2l0aCBgcmVh
+            ZDpwYWNrYWdlc2AsIG5lZWRlZCB3aGVuIGJ1aWxkaW5nIGZyb20gYSBmb3JrLgorICAgICAgICAgIEdJVEhVQl9BQ1RPUjog
+            JHt7IGdpdGh1Yi5hY3RvciB9fQorICAgICAgICAgIEdJVEhVQl9UT0tFTjogJHt7IHNlY3JldHMuUEFDS0FHRVNfVE9LRU4g
+            fHwgc2VjcmV0cy5HSVRIVUJfVE9LRU4gfX0KKyAgICAgICAgcnVuOiB8CisgICAgICAgICAgQVJHUz0oIiR7eyBzdGVwcy5j
+            Zmcub3V0cHV0cy50YXNrIH19IiAtLXN0YWNrdHJhY2UpCisgICAgICAgICAgaWYgWyAtbiAiJHt7IHN0ZXBzLmNmZy5vdXRw
+            dXRzLmFwcF9pZCB9fSIgXTsgdGhlbgorICAgICAgICAgICAgQVJHUys9KCItUEFQUF9JRD0ke3sgc3RlcHMuY2ZnLm91dHB1
+            dHMuYXBwX2lkIH19IikKKyAgICAgICAgICBmaQorICAgICAgICAgIC4vZ3JhZGxldyAiJHtBUkdTW0BdfSIKKworICAgICAg
+            LSBuYW1lOiBDb2xsZWN0IEFQSworICAgICAgICBpZDogYXBrCisgICAgICAgIHJ1bjogfAorICAgICAgICAgIEZMQVZPUj0i
+            JHt7IHN0ZXBzLmNmZy5vdXRwdXRzLmZsYXZvciB9fSIKKyAgICAgICAgICBCVUlMRF9UWVBFPSIke3sgc3RlcHMuY2ZnLm91
+            dHB1dHMuYnVpbGRfdHlwZSB9fSIKKyAgICAgICAgICBTSE9SVF9TSEE9IiR7eyBzdGVwcy5jZmcub3V0cHV0cy5zaG9ydF9z
+            aGEgfX0iCisKKyAgICAgICAgICBBUEtfRElSPSJhcHAvYnVpbGQvb3V0cHV0cy9hcGsvJHtGTEFWT1J9LyR7QlVJTERfVFlQ
+            RX0iCisgICAgICAgICAgaWYgWyAhIC1kICIkQVBLX0RJUiIgXTsgdGhlbgorICAgICAgICAgICAgZWNobyAiOjplcnJvcjo6
+            QVBLIG91dHB1dCBkaXJlY3Rvcnkgbm90IGZvdW5kOiAkQVBLX0RJUiIKKyAgICAgICAgICAgIGxzIC1SIGFwcC9idWlsZC9v
+            dXRwdXRzL2FwayB8fCB0cnVlCisgICAgICAgICAgICBleGl0IDEKKyAgICAgICAgICBmaQorCisgICAgICAgICAgU1JDX0FQ
+            Sz0kKGZpbmQgIiRBUEtfRElSIiAtbWF4ZGVwdGggMSAtdHlwZSBmIC1uYW1lICIqLmFwayIgISAtbmFtZSAiKi11bnNpZ25l
+            ZC5hcGsiIHwgaGVhZCAtbiAxKQorICAgICAgICAgIGlmIFsgLXogIiRTUkNfQVBLIiBdOyB0aGVuCisgICAgICAgICAgICBl
+            Y2hvICI6OmVycm9yOjpObyBBUEsgcHJvZHVjZWQgaW4gJEFQS19ESVIiCisgICAgICAgICAgICBscyAtbGEgIiRBUEtfRElS
+            IgorICAgICAgICAgICAgZXhpdCAxCisgICAgICAgICAgZmkKKworICAgICAgICAgIERFU1RfQVBLPSIkQVBLX0RJUi9JbnN0
+            YWxsZXJYLVJldml2ZWQtJHtGTEFWT1J9LSR7QlVJTERfVFlQRX0tJHtTSE9SVF9TSEF9LmFwayIKKyAgICAgICAgICBtdiAi
+            JFNSQ19BUEsiICIkREVTVF9BUEsiCisKKyAgICAgICAgICBTSVpFPSQoZHUgLWggIiRERVNUX0FQSyIgfCBjdXQgLWYxKQor
+            ICAgICAgICAgIGVjaG8gImFwaz0kREVTVF9BUEsiID4+ICIkR0lUSFVCX09VVFBVVCIKKyAgICAgICAgICBlY2hvICJzaXpl
+            PSRTSVpFIiA+PiAiJEdJVEhVQl9PVVRQVVQiCisKKyAgICAgICAgICB7CisgICAgICAgICAgICBlY2hvICIjIyMgQVBLIGJ1
+            aWx0IgorICAgICAgICAgICAgZWNobyAiIgorICAgICAgICAgICAgZWNobyAifCBmaWVsZCB8IHZhbHVlIHwiCisgICAgICAg
+            ICAgICBlY2hvICJ8IC0tLSB8IC0tLSB8IgorICAgICAgICAgICAgZWNobyAifCBmbGF2b3IgfCBcYCR7RkxBVk9SfVxgIHwi
+            CisgICAgICAgICAgICBlY2hvICJ8IGJ1aWxkIHR5cGUgfCBcYCR7QlVJTERfVFlQRX1cYCB8IgorICAgICAgICAgICAgZWNo
+            byAifCBjb21taXQgfCBcYCR7U0hPUlRfU0hBfVxgIHwiCisgICAgICAgICAgICBlY2hvICJ8IHNpemUgfCAke1NJWkV9IHwi
+            CisgICAgICAgICAgICBlY2hvICJ8IGFwcGxpY2F0aW9uSWQgfCBcYCR7eyBzdGVwcy5jZmcub3V0cHV0cy5hcHBfaWRfbGFi
+            ZWwgfX1cYCB8IgorICAgICAgICAgICAgZWNobyAifCBzaWduYXR1cmUgfCAke3sgc3RlcHMuc2lnbmluZy5vdXRwdXRzLnNp
+            Z25lZCB9fSB8IgorICAgICAgICAgIH0gPj4gIiRHSVRIVUJfU1RFUF9TVU1NQVJZIgorCisgICAgICAtIG5hbWU6IFVwbG9h
+            ZCBBUEsKKyAgICAgICAgdXNlczogYWN0aW9ucy91cGxvYWQtYXJ0aWZhY3RAdjcKKyAgICAgICAgd2l0aDoKKyAgICAgICAg
+            ICBuYW1lOiBJbnN0YWxsZXJYLVJldml2ZWQtJHt7IHN0ZXBzLmNmZy5vdXRwdXRzLmZsYXZvciB9fS0ke3sgc3RlcHMuY2Zn
+            Lm91dHB1dHMuYnVpbGRfdHlwZSB9fS0ke3sgc3RlcHMuY2ZnLm91dHB1dHMuc2hvcnRfc2hhIH19CisgICAgICAgICAgcGF0
+            aDogJHt7IHN0ZXBzLmFway5vdXRwdXRzLmFwayB9fQorICAgICAgICAgIGlmLW5vLWZpbGVzLWZvdW5kOiBlcnJvcgorICAg
+            ICAgICAgIHJldGVudGlvbi1kYXlzOiAzMAorICAgICAgICAgIGFyY2hpdmU6IGZhbHNlCisKKyAgICAgIC0gbmFtZTogVXBs
+            b2FkIFByb0d1YXJkIG1hcHBpbmcKKyAgICAgICAgaWY6IHN0ZXBzLmNmZy5vdXRwdXRzLmJ1aWxkX3R5cGUgPT0gJ3JlbGVh
+            c2UnCisgICAgICAgIHVzZXM6IGFjdGlvbnMvdXBsb2FkLWFydGlmYWN0QHY3CisgICAgICAgIHdpdGg6CisgICAgICAgICAg
+            bmFtZTogbWFwcGluZy0ke3sgc3RlcHMuY2ZnLm91dHB1dHMuc2hvcnRfc2hhIH19CisgICAgICAgICAgcGF0aDogYXBwL2J1
+            aWxkL291dHB1dHMvbWFwcGluZy8qKi9tYXBwaW5nLnR4dAorICAgICAgICAgIGlmLW5vLWZpbGVzLWZvdW5kOiBpZ25vcmUK
+            KyAgICAgICAgICByZXRlbnRpb24tZGF5czogMTUKKyAgICAgICAgICBhcmNoaXZlOiBmYWxzZQpkaWZmIC0tZ2l0IGEvYXBw
+            L3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci9kaS9FbmdpbmVNb2R1bGUua3QgYi9hcHAvc3JjL21haW4vamF2
+            YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RpL0VuZ2luZU1vZHVsZS5rdAppbmRleCAwYmEyYTU1Li41M2YwOGRhIDEwMDY0NAot
+            LS0gYS9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RpL0VuZ2luZU1vZHVsZS5rdAorKysgYi9hcHAv
+            c3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RpL0VuZ2luZU1vZHVsZS5rdApAQCAtNDMsNiArNDMsNyBAQCBp
+            bXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5naW5lLnVzZWNhc2UuQW5hbHl6ZUluc3RhbGxTdGF0ZVVzZUNh
+            c2UKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5BbmFseXplUGFja2FnZVVzZUNh
+            c2UKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5BcHByb3ZlU2Vzc2lvblVzZUNh
+            c2UKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5DbGVhckFwcEljb25DYWNoZVVz
+            ZUNhc2UKK2ltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5EZWxldGVJbnN0YWxsUGFj
+            a2FnZVVzZUNhc2UKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5HZXRBcHBJY29u
+            Q29sb3JVc2VDYXNlCiBpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5naW5lLnVzZWNhc2UuR2V0QXBwSWNv
+            blVzZUNhc2UKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5HZXRBcHBMYWJlbFVz
+            ZUNhc2UKQEAgLTEwNyw1ICsxMDgsNiBAQCB2YWwgZW5naW5lTW9kdWxlID0gbW9kdWxlIHsKICAgICBmYWN0b3J5T2YoOjpH
+            ZXRBcHBJY29uVXNlQ2FzZSkKICAgICBmYWN0b3J5T2YoOjpHZXRBcHBJY29uQ29sb3JVc2VDYXNlKQogICAgIGZhY3RvcnlP
+            Zig6OkNsZWFyQXBwSWNvbkNhY2hlVXNlQ2FzZSkKKyAgICBmYWN0b3J5T2YoOjpEZWxldGVJbnN0YWxsUGFja2FnZVVzZUNh
+            c2UpCiAgICAgZmFjdG9yeU9mKDo6R2V0QXBwTGFiZWxVc2VDYXNlKQogfQpkaWZmIC0tZ2l0IGEvYXBwL3NyYy9tYWluL2ph
+            dmEvY29tL3Jvc2FuL2luc3RhbGxlci9kaS9WaWV3TW9kZWxNb2R1bGUua3QgYi9hcHAvc3JjL21haW4vamF2YS9jb20vcm9z
+            YW4vaW5zdGFsbGVyL2RpL1ZpZXdNb2RlbE1vZHVsZS5rdAppbmRleCBhMDYyMjNkLi5jYjkyNTE3IDEwMDY0NAotLS0gYS9h
+            cHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RpL1ZpZXdNb2RlbE1vZHVsZS5rdAorKysgYi9hcHAvc3Jj
+            L21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RpL1ZpZXdNb2RlbE1vZHVsZS5rdApAQCAtNDksNiArNDksNyBAQCB2
+            YWwgdmlld01vZGVsTW9kdWxlID0gbW9kdWxlIHsKICAgICAgICAgICAgIGdldCgpLAogICAgICAgICAgICAgZ2V0KCksCiAg
+            ICAgICAgICAgICBnZXQoKSwKKyAgICAgICAgICAgIGdldCgpLAogICAgICAgICApCiAgICAgfQogCmRpZmYgLS1naXQgYS9h
+            cHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RvbWFpbi9lbmdpbmUvdXNlY2FzZS9EZWxldGVJbnN0YWxs
+            UGFja2FnZVVzZUNhc2Uua3QgYi9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL2RvbWFpbi9lbmdpbmUv
+            dXNlY2FzZS9EZWxldGVJbnN0YWxsUGFja2FnZVVzZUNhc2Uua3QKbmV3IGZpbGUgbW9kZSAxMDA2NDQKaW5kZXggMDAwMDAw
+            MC4uNDdmMmRiZAotLS0gL2Rldi9udWxsCisrKyBiL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvZG9t
+            YWluL2VuZ2luZS91c2VjYXNlL0RlbGV0ZUluc3RhbGxQYWNrYWdlVXNlQ2FzZS5rdApAQCAtMCwwICsxLDU2IEBACisvLyBT
+            UERYLUxpY2Vuc2UtSWRlbnRpZmllcjogR1BMLTMuMC1vbmx5CisvLyBDb3B5cmlnaHQgKEMpIDIwMjYgSW5zdGFsbGVyWCBS
+            ZXZpdmVkIGNvbnRyaWJ1dG9ycworcGFja2FnZSBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZQor
+            CitpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4ucHJpdmlsZWdlZC5tb2RlbC5Qb3N0SW5zdGFsbFRhc2tJbmZv
+            CitpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4ucHJpdmlsZWdlZC5wcm92aWRlci5Qb3N0SW5zdGFsbFRhc2tQ
+            cm92aWRlcgoraW1wb3J0IGNvbS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLnNldHRpbmdzLm1vZGVsLmNvbmZpZy5Db25maWdN
+            b2RlbAoraW1wb3J0IGphdmEuaW8uRmlsZQoraW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5EaXNwYXRjaGVycworaW1wb3J0
+            IGtvdGxpbnguY29yb3V0aW5lcy53aXRoQ29udGV4dAoraW1wb3J0IHRpbWJlci5sb2cuVGltYmVyCisKKy8qKgorICogRGVs
+            ZXRlcyB0aGUgaW5zdGFsbGF0aW9uIHBhY2thZ2UgZmlsZXMgdGhhdCBwcm9kdWNlZCB0aGUgY3VycmVudCBpbnN0YWxsLgor
+            ICoKKyAqIFRoZSBkZWxldGlvbiByZXVzZXMgdGhlIHBvc3QtaW5zdGFsbCBjbGVhbnVwIHBpcGVsaW5lLCBzbyBwcml2aWxl
+            Z2VkIGF1dGhvcml6ZXJzIChSb290LCBTaGl6dWt1LAorICogYXBwX3Byb2Nlc3MpIGNhbiByZW1vdmUgcGF0aHMgdGhlIGFw
+            cCBpdHNlbGYgY2Fubm90IHRvdWNoLCB3aGlsZSB1bnByaXZpbGVnZWQgYXV0aG9yaXplcnMgZmFsbAorICogYmFjayB0byBk
+            aXJlY3QgZmlsZSBkZWxldGlvbi4KKyAqLworY2xhc3MgRGVsZXRlSW5zdGFsbFBhY2thZ2VVc2VDYXNlKAorICAgIHByaXZh
+            dGUgdmFsIHBvc3RJbnN0YWxsVGFza1Byb3ZpZGVyOiBQb3N0SW5zdGFsbFRhc2tQcm92aWRlciwKKykgeworICAgIC8qKgor
+            ICAgICAqIEByZXR1cm4gdHJ1ZSB3aGVuIG5vIHBhY2thZ2UgZmlsZSBpcyBsZWZ0IG9uIGRpc2ssIGZhbHNlIHdoZW4gdGhl
+            IHNvdXJjZSBoYXMgbm8gbG9jYWwKKyAgICAgKiBwYWNrYWdlIGZpbGUgb3IgdGhlIGRlbGV0aW9uIHdhcyByZWplY3RlZC4K
+            KyAgICAgKi8KKyAgICBzdXNwZW5kIG9wZXJhdG9yIGZ1biBpbnZva2UoCisgICAgICAgIGNvbmZpZzogQ29uZmlnTW9kZWws
+            CisgICAgICAgIHBhY2thZ2VOYW1lOiBTdHJpbmcsCisgICAgICAgIHBhdGhzOiBMaXN0PFN0cmluZz4sCisgICAgKTogQm9v
+            bGVhbiA9IHdpdGhDb250ZXh0KERpc3BhdGNoZXJzLklPKSB7CisgICAgICAgIC8vIE9ubHkgYWJzb2x1dGUgcGF0aHMgY2Fu
+            IGJlIGRlbGV0ZWQ7IHByb3ZpZGVyLWJhY2tlZCBzb3VyY2VzIG1heSBleHBvc2UgYSB2aXJ0dWFsIG5hbWUuCisgICAgICAg
+            IHZhbCB0YXJnZXRzID0gcGF0aHMuZmlsdGVyIHsgaXQuaXNOb3RCbGFuaygpICYmIEZpbGUoaXQpLmlzQWJzb2x1dGUgfS5k
+            aXN0aW5jdCgpCisgICAgICAgIGlmICh0YXJnZXRzLmlzRW1wdHkoKSkgcmV0dXJuQHdpdGhDb250ZXh0IGZhbHNlCisKKyAg
+            ICAgICAgdmFsIGV4aXN0aW5nID0gdGFyZ2V0cy5maWx0ZXIgeyBwYXRoIC0+IEZpbGUocGF0aCkuZXhpc3RzKCkgfQorICAg
+            ICAgICAvLyBBbHJlYWR5IGdvbmUgKGZvciBleGFtcGxlIHJlbW92ZWQgYnkgdGhlIGF1dG8tZGVsZXRlIHNldHRpbmcpOiBu
+            b3RoaW5nIGxlZnQgdG8gZG8uCisgICAgICAgIGlmIChleGlzdGluZy5pc0VtcHR5KCkpIHJldHVybkB3aXRoQ29udGV4dCB0
+            cnVlCisKKyAgICAgICAgcnVuQ2F0Y2hpbmcgeworICAgICAgICAgICAgcG9zdEluc3RhbGxUYXNrUHJvdmlkZXIuZXhlY3V0
+            ZVRhc2tzKAorICAgICAgICAgICAgICAgIGF1dGhvcml6ZXIgPSBjb25maWcuYXV0aG9yaXplciwKKyAgICAgICAgICAgICAg
+            ICBjdXN0b21pemVBdXRob3JpemVyID0gY29uZmlnLmN1c3RvbWl6ZUF1dGhvcml6ZXIsCisgICAgICAgICAgICAgICAgaW5m
+            byA9IFBvc3RJbnN0YWxsVGFza0luZm8oCisgICAgICAgICAgICAgICAgICAgIHBhY2thZ2VOYW1lID0gcGFja2FnZU5hbWUs
+            CisgICAgICAgICAgICAgICAgICAgIGVuYWJsZUF1dG9EZWxldGUgPSB0cnVlLAorICAgICAgICAgICAgICAgICAgICBkZWxl
+            dGVQYXRocyA9IGV4aXN0aW5nLAorICAgICAgICAgICAgICAgICksCisgICAgICAgICAgICApCisgICAgICAgIH0ub25GYWls
+            dXJlIHsgZXJyb3IgLT4KKyAgICAgICAgICAgIFRpbWJlci5lKGVycm9yLCAiRmFpbGVkIHRvIGRlbGV0ZSBpbnN0YWxsIHNv
+            dXJjZSBmb3IgJHBhY2thZ2VOYW1lIikKKyAgICAgICAgfQorCisgICAgICAgIGV4aXN0aW5nLm5vbmUgeyBwYXRoIC0+IEZp
+            bGUocGF0aCkuZXhpc3RzKCkgfQorICAgIH0KK30KZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9p
+            bnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9JbnN0YWxsZXJTdGF0ZS5rdCBiL2FwcC9zcmMvbWFpbi9qYXZhL2Nv
+            bS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9JbnN0YWxsZXJTdGF0ZS5rdAppbmRleCAyMWU3NTI1
+            Li5jMDBkZjdhIDEwMDY0NAotLS0gYS9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL3VpL3BhZ2UvbWFp
+            bi9pbnN0YWxsZXIvSW5zdGFsbGVyU3RhdGUua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxl
+            ci91aS9wYWdlL21haW4vaW5zdGFsbGVyL0luc3RhbGxlclN0YXRlLmt0CkBAIC0zMCw2ICszMCw4IEBAIGRhdGEgY2xhc3Mg
+            SW5zdGFsbGVyU3RhdGUoCiAKICAgICAvLyBWaXN1YWwgZGF0YQogICAgIHZhbCBjdXJyZW50UGFja2FnZU5hbWU6IFN0cmlu
+            Zz8gPSBudWxsLAorICAgIC8vIFNldCBvbmNlIHRoZSBpbnN0YWxsYXRpb24gcGFja2FnZSBvZiB0aGUgY3VycmVudCBpbnN0
+            YWxsIGhhcyBiZWVuIGRlbGV0ZWQgZnJvbSBkaXNrLgorICAgIHZhbCBpc0luc3RhbGxQYWNrYWdlRGVsZXRlZDogQm9vbGVh
+            biA9IGZhbHNlLAogICAgIHZhbCBpbml0aWF0b3JBcHBMYWJlbDogU3RyaW5nPyA9IG51bGwsCiAgICAgdmFsIHVua25vd25T
+            b3VyY2VQZXJtaXNzaW9uQXBwTGFiZWw6IFN0cmluZz8gPSBudWxsLAogICAgIHZhbCBkaXNwbGF5SWNvbnM6IE1hcDxTdHJp
+            bmcsIEltYWdlQml0bWFwPz4gPSBlbXB0eU1hcCgpLApkaWZmIC0tZ2l0IGEvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2Fu
+            L2luc3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL0luc3RhbGxlclZpZXdBY3Rpb24ua3QgYi9hcHAvc3JjL21haW4v
+            amF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL3VpL3BhZ2UvbWFpbi9pbnN0YWxsZXIvSW5zdGFsbGVyVmlld0FjdGlvbi5rdApp
+            bmRleCBiMDRhNDRhLi5mN2JkYzk0IDEwMDY0NAotLS0gYS9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVy
+            L3VpL3BhZ2UvbWFpbi9pbnN0YWxsZXIvSW5zdGFsbGVyVmlld0FjdGlvbi5rdAorKysgYi9hcHAvc3JjL21haW4vamF2YS9j
+            b20vcm9zYW4vaW5zdGFsbGVyL3VpL3BhZ2UvbWFpbi9pbnN0YWxsZXIvSW5zdGFsbGVyVmlld0FjdGlvbi5rdApAQCAtNDUs
+            NiArNDUsMTEgQEAgc2VhbGVkIGludGVyZmFjZSBJbnN0YWxsZXJWaWV3QWN0aW9uIHsKICAgICBkYXRhIG9iamVjdCBTdGFy
+            dFVuYXJjaGl2ZSA6IEluc3RhbGxlclZpZXdBY3Rpb24KICAgICBkYXRhIG9iamVjdCBPcGVuVW5hcmNoaXZlRXJyb3JBY3Rp
+            b24gOiBJbnN0YWxsZXJWaWV3QWN0aW9uCiAKKyAgICAvKioKKyAgICAgKiBEZWxldGVzIHRoZSBpbnN0YWxsYXRpb24gcGFj
+            a2FnZSBmaWxlKHMpIHRoYXQgd2VyZSB1c2VkIGZvciB0aGUgc3VjY2Vzc2Z1bCBpbnN0YWxsLgorICAgICAqLworICAgIGRh
+            dGEgb2JqZWN0IERlbGV0ZUluc3RhbGxQYWNrYWdlIDogSW5zdGFsbGVyVmlld0FjdGlvbgorCiAgICAgZGF0YSBvYmplY3Qg
+            U2hvd01pdWl4U2hlZXRSaWdodEFjdGlvblNldHRpbmdzIDogSW5zdGFsbGVyVmlld0FjdGlvbgogICAgIGRhdGEgb2JqZWN0
+            IEhpZGVNaXVpeFNoZWV0UmlnaHRBY3Rpb25TZXR0aW5ncyA6IEluc3RhbGxlclZpZXdBY3Rpb24KICAgICBkYXRhIG9iamVj
+            dCBTaG93TWl1aXhQZXJtaXNzaW9uTGlzdCA6IEluc3RhbGxlclZpZXdBY3Rpb24KZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFp
+            bi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9JbnN0YWxsZXJWaWV3TW9kZWwua3Qg
+            Yi9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL3VpL3BhZ2UvbWFpbi9pbnN0YWxsZXIvSW5zdGFsbGVy
+            Vmlld01vZGVsLmt0CmluZGV4IDQ2NTNkNmQuLmFhMGRmNjQgMTAwNjQ0Ci0tLSBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9y
+            b3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9JbnN0YWxsZXJWaWV3TW9kZWwua3QKKysrIGIvYXBwL3Ny
+            Yy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL0luc3RhbGxlclZpZXdNb2Rl
+            bC5rdApAQCAtMjEsNiArMjEsNyBAQCBpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5naW5lLm1vZGVsLnBh
+            Y2thZ2VpbmZvLlBhY2thZ2VBbmFseXNpc1Jlc3VsdAogaW1wb3J0IGNvbS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLmVuZ2lu
+            ZS5tb2RlbC5wYWNrYWdlaW5mby5hbmFseXplUGFja2FnZVNpZ25hdHVyZU1hdGNoCiBpbXBvcnQgY29tLnJvc2FuLmluc3Rh
+            bGxlci5kb21haW4uZW5naW5lLm1vZGVsLnBhY2thZ2VpbmZvLmFuYWx5emVQYWNrYWdlU2lnbmF0dXJlU2VsZWN0aW9uCiBp
+            bXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5naW5lLm1vZGVsLnNvdXJjZS5EYXRhVHlwZQoraW1wb3J0IGNv
+            bS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLmVuZ2luZS51c2VjYXNlLkRlbGV0ZUluc3RhbGxQYWNrYWdlVXNlQ2FzZQogaW1w
+            b3J0IGNvbS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLmVuZ2luZS51c2VjYXNlLkdldEFwcEljb25Db2xvclVzZUNhc2UKIGlt
+            cG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdpbmUudXNlY2FzZS5HZXRBcHBJY29uVXNlQ2FzZQogaW1wb3J0
+            IGNvbS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLmVuZ2luZS51c2VjYXNlLkdldEFwcExhYmVsVXNlQ2FzZQpAQCAtNjEsNiAr
+            NjIsNyBAQCBjbGFzcyBJbnN0YWxsZXJWaWV3TW9kZWwoCiAgICAgcHJpdmF0ZSB2YWwgZ2V0QXBwSWNvbkNvbG9yOiBHZXRB
+            cHBJY29uQ29sb3JVc2VDYXNlLAogICAgIHByaXZhdGUgdmFsIGdldEFwcExhYmVsOiBHZXRBcHBMYWJlbFVzZUNhc2UsCiAg
+            ICAgcHJpdmF0ZSB2YWwgZGV2aWNlQ2FwYWJpbGl0eVByb3ZpZGVyOiBEZXZpY2VDYXBhYmlsaXR5UHJvdmlkZXIsCisgICAg
+            cHJpdmF0ZSB2YWwgZGVsZXRlSW5zdGFsbFBhY2thZ2VVc2VDYXNlOiBEZWxldGVJbnN0YWxsUGFja2FnZVVzZUNhc2UsCiAp
+            IDogVmlld01vZGVsKCkgewogCiAgICAgLy8gRXZlbnQgY2hhbm5lbCBmb3Igb25lLW9mZiBzaWRlIGVmZmVjdHMgKGUuZy4g
+            VG9hc3RzKQpAQCAtMTM2LDYgKzEzOCw3IEBAIGNsYXNzIEluc3RhbGxlclZpZXdNb2RlbCgKICAgICBwcml2YXRlIHZhciBh
+            dXRvSW5zdGFsbEpvYjogSm9iPyA9IG51bGwKICAgICBwcml2YXRlIHZhbCBzZXR0aW5nc0xvYWRpbmdKb2I6IEpvYgogICAg
+            IHByaXZhdGUgdmFyIGNvbGxlY3RSZXBvSm9iOiBKb2I/ID0gbnVsbAorICAgIHByaXZhdGUgdmFyIGRlbGV0ZUluc3RhbGxQ
+            YWNrYWdlSm9iOiBKb2I/ID0gbnVsbAogICAgIHByaXZhdGUgdmFyIHVua25vd25Tb3VyY2VQZXJtaXNzaW9uTGFiZWxQYWNr
+            YWdlTmFtZTogU3RyaW5nPyA9IG51bGwKIAogICAgIGluaXQgewpAQCAtMjA4LDYgKzIxMSw4IEBAIGNsYXNzIEluc3RhbGxl
+            clZpZXdNb2RlbCgKIAogICAgICAgICAgICAgaXMgSW5zdGFsbGVyVmlld0FjdGlvbi5Vbmluc3RhbGwgLT4gc2Vzc2lvbi51
+            bmluc3RhbGxJbmZvLnZhbHVlPy5wYWNrYWdlTmFtZT8ubGV0IHsgc2Vzc2lvbi51bmluc3RhbGwoaXQpIH0KIAorICAgICAg
+            ICAgICAgaXMgSW5zdGFsbGVyVmlld0FjdGlvbi5EZWxldGVJbnN0YWxsUGFja2FnZSAtPiBkZWxldGVJbnN0YWxsUGFja2Fn
+            ZSgpCisKICAgICAgICAgICAgIGlzIEluc3RhbGxlclZpZXdBY3Rpb24uU3RhcnRVbmFyY2hpdmUgLT4gc2Vzc2lvbi5zdGFy
+            dFVuYXJjaGl2ZSgpCiAKICAgICAgICAgICAgIGlzIEluc3RhbGxlclZpZXdBY3Rpb24uT3BlblVuYXJjaGl2ZUVycm9yQWN0
+            aW9uIC0+IHNlc3Npb24ub3BlblVuYXJjaGl2ZUVycm9yQWN0aW9uKCkKQEAgLTM5Miw2ICszOTcsNyBAQCBjbGFzcyBJbnN0
+            YWxsZXJWaWV3TW9kZWwoCiAgICAgICAgICAgICBpdC5jb3B5KAogICAgICAgICAgICAgICAgIGNvbmZpZyA9IHNlc3Npb24u
+            Y29uZmlnLCAvLyBTeW5jaHJvbml6ZSB0aGUgZW50aXJlIENvbmZpZ01vZGVsIHRvIFVJIHN0YXRlCiAgICAgICAgICAgICAg
+            ICAgY3VycmVudFBhY2thZ2VOYW1lID0gbnVsbCwKKyAgICAgICAgICAgICAgICBpc0luc3RhbGxQYWNrYWdlRGVsZXRlZCA9
+            IGZhbHNlLAogICAgICAgICAgICAgICAgIGluaXRpYXRvckFwcExhYmVsID0gbnVsbCwgLy8gUmVzZXQgbGFiZWwgb24gbmV3
+            IHNlc3Npb24KICAgICAgICAgICAgICAgICB1bmtub3duU291cmNlUGVybWlzc2lvbkFwcExhYmVsID0gbnVsbCwKICAgICAg
+            ICAgICAgICAgICBhbmFseXNpc1Jlc3VsdHMgPSBzZXNzaW9uLmFuYWx5c2lzUmVzdWx0cywKQEAgLTUzMSw2ICs1MzcsOCBA
+            QCBjbGFzcyBJbnN0YWxsZXJWaWV3TW9kZWwoCiAgICAgICAgICAgICAgICAgICAgICAgICBpc0NvbmZpcm1hdGlvblN1Ym1p
+            dHRpbmcgPQogICAgICAgICAgICAgICAgICAgICAgICAgICAgIGNvbmZpcm1hdGlvblN0YXRlIGlzIENvbmZpcm1hdGlvblN0
+            YXRlLlN1Ym1pdHRpbmcsCiAgICAgICAgICAgICAgICAgICAgICAgICBjdXJyZW50UGFja2FnZU5hbWUgPSBuZXdQYWNrYWdl
+            TmFtZSwKKyAgICAgICAgICAgICAgICAgICAgICAgIC8vIEEgZGlmZmVyZW50IHBhY2thZ2UgbWVhbnMgYSBkaWZmZXJlbnQg
+            c291cmNlIHBhY2thZ2UgdG8gZGVsZXRlLgorICAgICAgICAgICAgICAgICAgICAgICAgaXNJbnN0YWxsUGFja2FnZURlbGV0
+            ZWQgPSBjdXJyZW50U3RhdGUuaXNJbnN0YWxsUGFja2FnZURlbGV0ZWQgJiYgbmV3UGFja2FnZU5hbWUgPT0gb2xkUGFja2Fn
+            ZU5hbWUsCiAgICAgICAgICAgICAgICAgICAgICAgICB1aVVuaW5zdGFsbEluZm8gPSBtZXJnZWRVbmluc3RhbGxJbmZvLAog
+            ICAgICAgICAgICAgICAgICAgICAgICAgZXJyb3IgPSBzZXNzaW9uLmVycm9yLAogICAgICAgICAgICAgICAgICAgICApCkBA
+            IC02OTQsMTAgKzcwMiwxOCBAQCBjbGFzcyBJbnN0YWxsZXJWaWV3TW9kZWwoCiAgICAgICAgIHBhY2thZ2VTZWxlY3Rpb25z
+            QmVmb3JlQ2xlYXIuY2xlYXIoKQogICAgICAgICBhdXRvSW5zdGFsbEpvYj8uY2FuY2VsKCkKICAgICAgICAgY29sbGVjdFJl
+            cG9Kb2I/LmNhbmNlbCgpCisgICAgICAgIGRlbGV0ZUluc3RhbGxQYWNrYWdlSm9iPy5jYW5jZWwoKQogICAgICAgICBpY29u
+            Sm9icy52YWx1ZXMuZm9yRWFjaCB7IGl0LmNhbmNlbCgpIH0KICAgICAgICAgaWNvbkpvYnMuY2xlYXIoKQogICAgICAgICBz
+            ZXNzaW9uLmNsb3NlKCkKLSAgICAgICAgX2xvY2FsU3RhdGUudXBkYXRlIHsgaXQuY29weShjdXJyZW50UGFja2FnZU5hbWUg
+            PSBudWxsLCB1aVVuaW5zdGFsbEluZm8gPSBudWxsLCBzdGFnZSA9IEluc3RhbGxlclN0YWdlLlJlYWR5KSB9CisgICAgICAg
+            IF9sb2NhbFN0YXRlLnVwZGF0ZSB7CisgICAgICAgICAgICBpdC5jb3B5KAorICAgICAgICAgICAgICAgIGN1cnJlbnRQYWNr
+            YWdlTmFtZSA9IG51bGwsCisgICAgICAgICAgICAgICAgaXNJbnN0YWxsUGFja2FnZURlbGV0ZWQgPSBmYWxzZSwKKyAgICAg
+            ICAgICAgICAgICB1aVVuaW5zdGFsbEluZm8gPSBudWxsLAorICAgICAgICAgICAgICAgIHN0YWdlID0gSW5zdGFsbGVyU3Rh
+            Z2UuUmVhZHksCisgICAgICAgICAgICApCisgICAgICAgIH0KICAgICB9CiAKICAgICBwcml2YXRlIGZ1biBjYW5jZWwoKSB7
+            CkBAIC05NDMsNiArOTU5LDQwIEBAIGNsYXNzIEluc3RhbGxlclZpZXdNb2RlbCgKICAgICAgICAgc2Vzc2lvbi51bmluc3Rh
+            bGwodGFyZ2V0UGFja2FnZU5hbWUpCiAgICAgfQogCisgICAgLyoqCisgICAgICogRGVsZXRlcyB0aGUgcGFja2FnZSBmaWxl
+            KHMpIHRoZSBjdXJyZW50IHN1Y2Nlc3Mgc2NyZWVuIHdhcyBpbnN0YWxsZWQgZnJvbS4KKyAgICAgKiBUaGUgdXNlIGNhc2Ug
+            bW92ZXMgdGhlIGJsb2NraW5nIHdvcmsgdG8gdGhlIElPIGRpc3BhdGNoZXIuCisgICAgICovCisgICAgcHJpdmF0ZSBmdW4g
+            ZGVsZXRlSW5zdGFsbFBhY2thZ2UoKSB7CisgICAgICAgIGlmIChkZWxldGVJbnN0YWxsUGFja2FnZUpvYj8uaXNBY3RpdmUg
+            PT0gdHJ1ZSkgcmV0dXJuCisKKyAgICAgICAgdmFsIHN0YXRlID0gX2xvY2FsU3RhdGUudmFsdWUKKyAgICAgICAgdmFsIHBh
+            Y2thZ2VOYW1lID0gc3RhdGUuY3VycmVudFBhY2thZ2VOYW1lID86IHJldHVybgorICAgICAgICB2YWwgcGF0aHMgPSBzdGF0
+            ZS5hbmFseXNpc1Jlc3VsdHMKKyAgICAgICAgICAgIC5maXJzdE9yTnVsbCB7IHJlc3VsdCAtPiByZXN1bHQucGFja2FnZU5h
+            bWUgPT0gcGFja2FnZU5hbWUgfQorICAgICAgICAgICAgPy5hcHBFbnRpdGllcworICAgICAgICAgICAgPy5maWx0ZXIgeyBl
+            bnRpdHkgLT4gZW50aXR5LnNlbGVjdGVkIH0KKyAgICAgICAgICAgID8ubWFwTm90TnVsbCB7IGVudGl0eSAtPiBlbnRpdHku
+            YXBwLmRhdGEuc291cmNlUGF0aCgpIH0KKyAgICAgICAgICAgIC5vckVtcHR5KCkKKyAgICAgICAgICAgIC5pZkVtcHR5IHsg
+            c2Vzc2lvbi5kYXRhLm1hcE5vdE51bGwgeyBpdC5zb3VyY2VQYXRoKCkgfSB9CisgICAgICAgICAgICAuZGlzdGluY3QoKQor
+            CisgICAgICAgIGRlbGV0ZUluc3RhbGxQYWNrYWdlSm9iID0gdmlld01vZGVsU2NvcGUubGF1bmNoIHsKKyAgICAgICAgICAg
+            IHZhbCBkZWxldGVkID0gZGVsZXRlSW5zdGFsbFBhY2thZ2VVc2VDYXNlKAorICAgICAgICAgICAgICAgIGNvbmZpZyA9IHN0
+            YXRlLmNvbmZpZywKKyAgICAgICAgICAgICAgICBwYWNrYWdlTmFtZSA9IHBhY2thZ2VOYW1lLAorICAgICAgICAgICAgICAg
+            IHBhdGhzID0gcGF0aHMsCisgICAgICAgICAgICApCisKKyAgICAgICAgICAgIGlmIChkZWxldGVkKSB7CisgICAgICAgICAg
+            ICAgICAgX2xvY2FsU3RhdGUudXBkYXRlIHsgaXQuY29weShpc0luc3RhbGxQYWNrYWdlRGVsZXRlZCA9IHRydWUpIH0KKyAg
+            ICAgICAgICAgICAgICB0b2FzdChSLnN0cmluZy5kZWxldGVfc3VjY2VzcykKKyAgICAgICAgICAgIH0gZWxzZSB7CisgICAg
+            ICAgICAgICAgICAgdG9hc3QoUi5zdHJpbmcuZGVsZXRlX3BhY2thZ2VfZmFpbGVkKQorICAgICAgICAgICAgfQorICAgICAg
+            ICB9CisgICAgfQorCiAgICAgcHJpdmF0ZSBmdW4gaW5zdGFsbE11bHRpcGxlKCkgewogICAgICAgICAvLyBSZWFkIGZyb20g
+            X2xvY2FsU3RhdGUgaW5zdGVhZCBvZiBzZXNzaW9uCiAgICAgICAgIHZhbCBzZWxlY3RlZEVudGl0aWVzID0gX2xvY2FsU3Rh
+            dGUudmFsdWUuYW5hbHlzaXNSZXN1bHRzLmZsYXRNYXAgeyBpdC5hcHBFbnRpdGllcyB9LmZpbHRlciB7IGl0LnNlbGVjdGVk
+            IH0KZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3Rh
+            bGxlci9kaWFsb2cvRGlhbG9nQnV0dG9uLmt0IGIvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9w
+            YWdlL21haW4vaW5zdGFsbGVyL2RpYWxvZy9EaWFsb2dCdXR0b24ua3QKaW5kZXggMWI3MDc3YS4uZDY4ODE0NyAxMDA2NDQK
+            LS0tIGEvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL2RpYWxv
+            Zy9EaWFsb2dCdXR0b24ua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21h
+            aW4vaW5zdGFsbGVyL2RpYWxvZy9EaWFsb2dCdXR0b24ua3QKQEAgLTcsNSArNyw3IEBAIGRhdGEgY2xhc3MgRGlhbG9nQnV0
+            dG9uKAogICAgIHZhbCB3ZWlnaHQ6IEZsb2F0ID0gMWYsCiAgICAgdmFsIGVuYWJsZWQ6IEJvb2xlYW4gPSB0cnVlLAogICAg
+            IHZhbCBvbkxvbmdDbGljazogKCgpIC0+IFVuaXQpPyA9IG51bGwsCisgICAgLy8gRGVzdHJ1Y3RpdmUgYWN0aW9ucyAoZS5n
+            LiBkZWxldGluZyB0aGUgaW5zdGFsbGF0aW9uIHBhY2thZ2UpIHVzZSB0aGUgZXJyb3IgY29udGFpbmVyIGNvbG9ycy4KKyAg
+            ICB2YWwgZGVzdHJ1Y3RpdmU6IEJvb2xlYW4gPSBmYWxzZSwKICAgICB2YWwgb25DbGljazogKCkgLT4gVW5pdCwKICkKZGlm
+            ZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9k
+            aWFsb2cvRGlhbG9nQnV0dG9ucy5rdCBiL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9t
+            YWluL2luc3RhbGxlci9kaWFsb2cvRGlhbG9nQnV0dG9ucy5rdAppbmRleCAzNzNmZGRkLi5jNWU3NDEzIDEwMDY0NAotLS0g
+            YS9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL3VpL3BhZ2UvbWFpbi9pbnN0YWxsZXIvZGlhbG9nL0Rp
+            YWxvZ0J1dHRvbnMua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21haW4v
+            aW5zdGFsbGVyL2RpYWxvZy9EaWFsb2dCdXR0b25zLmt0CkBAIC0zMyw0MiArMzMsNjQgQEAgaW1wb3J0IGFuZHJvaWR4LmNv
+            bXBvc2UudWkudW5pdC5kcAogaW1wb3J0IGtvdGxpbnguY29yb3V0aW5lcy5kZWxheQogCiBAQ29tcG9zYWJsZQotZnVuIGRp
+            YWxvZ0J1dHRvbnMoaWQ6IFN0cmluZywgY29udGVudDogKEBDb21wb3NhYmxlICgpIC0+IExpc3Q8RGlhbG9nQnV0dG9uPikp
+            ID0gRGlhbG9nSW5uZXJQYXJhbXMoaWQpIHsKK2Z1biBkaWFsb2dCdXR0b25zKAorICAgIGlkOiBTdHJpbmcsCisgICAgLy8g
+            S2VlcCBldmVyeSBidXR0b24gb24gYSBzaW5nbGUgcm93IHdoZW4gYWxsIGxhYmVscyBhcmUgc2hvcnQgZW5vdWdoIChlLmcu
+            IE9wZW4vRGVsZXRlL0RvbmUpLgorICAgIHNpbmdsZVJvdzogQm9vbGVhbiA9IGZhbHNlLAorICAgIGNvbnRlbnQ6IChAQ29t
+            cG9zYWJsZSAoKSAtPiBMaXN0PERpYWxvZ0J1dHRvbj4pLAorKSA9IERpYWxvZ0lubmVyUGFyYW1zKGlkKSB7CiAgICAgdmFs
+            IGJ1dHRvbnMgPSBjb250ZW50Lmludm9rZSgpCiAgICAgQ29sdW1uKAogICAgICAgICBtb2RpZmllciA9IE1vZGlmaWVyLmNs
+            aXAoUm91bmRlZENvcm5lclNoYXBlKDEyLmRwKSksCiAgICAgICAgIHZlcnRpY2FsQXJyYW5nZW1lbnQgPSBBcnJhbmdlbWVu
+            dC5zcGFjZWRCeSg0LmRwKSwKICAgICApIHsKLSAgICAgICAgdmFsIHNpbmdsZSA9IGlmIChidXR0b25zLnNpemUgPiAyKSBi
+            dXR0b25zLnNpemUgJSAyIGVsc2UgYnV0dG9ucy5zaXplCisgICAgICAgIGlmIChzaW5nbGVSb3cpIHsKKyAgICAgICAgICAg
+            IFJvdygKKyAgICAgICAgICAgICAgICBob3Jpem9udGFsQXJyYW5nZW1lbnQgPSBBcnJhbmdlbWVudC5zcGFjZWRCeSg0LmRw
+            KSwKKyAgICAgICAgICAgICAgICBtb2RpZmllciA9IE1vZGlmaWVyLmhlaWdodChJbnRyaW5zaWNTaXplLk1heCksCisgICAg
+            ICAgICAgICApIHsKKyAgICAgICAgICAgICAgICBidXR0b25zLmZvckVhY2ggeyBidXR0b24gLT4KKyAgICAgICAgICAgICAg
+            ICAgICAgSW5uZXJCdXR0b24oCisgICAgICAgICAgICAgICAgICAgICAgICBidXR0b24sCisgICAgICAgICAgICAgICAgICAg
+            ICAgICBNb2RpZmllcgorICAgICAgICAgICAgICAgICAgICAgICAgICAgIC53ZWlnaHQoYnV0dG9uLndlaWdodCkKKyAgICAg
+            ICAgICAgICAgICAgICAgICAgICAgICAuZmlsbE1heEhlaWdodCgpLAorICAgICAgICAgICAgICAgICAgICAgICAgY29udGVu
+            dFBhZGRpbmcgPSBQYWRkaW5nVmFsdWVzKGhvcml6b250YWwgPSA4LmRwLCB2ZXJ0aWNhbCA9IDE2LmRwKSwKKyAgICAgICAg
+            ICAgICAgICAgICAgKQorICAgICAgICAgICAgICAgIH0KKyAgICAgICAgICAgIH0KKyAgICAgICAgfSBlbHNlIHsKKyAgICAg
+            ICAgICAgIHZhbCBzaW5nbGUgPSBpZiAoYnV0dG9ucy5zaXplID4gMikgYnV0dG9ucy5zaXplICUgMiBlbHNlIGJ1dHRvbnMu
+            c2l6ZQogCi0gICAgICAgIC8vIFJlbmRlciBzaW5nbGUgYnV0dG9ucyAodG9wIHNlY3Rpb24pCi0gICAgICAgIGZvciAoaSBp
+            biAwIHVudGlsIHNpbmdsZSkgewotICAgICAgICAgICAgSW5uZXJCdXR0b24oYnV0dG9uc1tpXSkKLSAgICAgICAgfQorICAg
+            ICAgICAgICAgLy8gUmVuZGVyIHNpbmdsZSBidXR0b25zICh0b3Agc2VjdGlvbikKKyAgICAgICAgICAgIGZvciAoaSBpbiAw
+            IHVudGlsIHNpbmdsZSkgeworICAgICAgICAgICAgICAgIElubmVyQnV0dG9uKGJ1dHRvbnNbaV0pCisgICAgICAgICAgICB9
+            CiAKLSAgICAgICAgLy8gUmVuZGVyIHBhaXJlZCBidXR0b25zIChib3R0b20gc2VjdGlvbikKLSAgICAgICAgZm9yIChpIGlu
+            IHNpbmdsZSB1bnRpbCBidXR0b25zLnNpemUgc3RlcCAyKSB7Ci0gICAgICAgICAgICBCb3ggewotICAgICAgICAgICAgICAg
+            IFJvdygKLSAgICAgICAgICAgICAgICAgICAgaG9yaXpvbnRhbEFycmFuZ2VtZW50ID0gQXJyYW5nZW1lbnQuc3BhY2VkQnko
+            NC5kcCksCi0gICAgICAgICAgICAgICAgICAgIC8vIEZvcmNlIHRoZSBSb3cgdG8gYmUgYXMgdGFsbCBhcyBpdHMgdGFsbGVz
+            dCBjaGlsZAotICAgICAgICAgICAgICAgICAgICBtb2RpZmllciA9IE1vZGlmaWVyLmhlaWdodChJbnRyaW5zaWNTaXplLk1h
+            eCksCi0gICAgICAgICAgICAgICAgKSB7Ci0gICAgICAgICAgICAgICAgICAgIGJ1dHRvbnNbaV0ubGV0IHsKLSAgICAgICAg
+            ICAgICAgICAgICAgICAgIElubmVyQnV0dG9uKAotICAgICAgICAgICAgICAgICAgICAgICAgICAgIGl0LAotICAgICAgICAg
+            ICAgICAgICAgICAgICAgICAgIE1vZGlmaWVyCi0gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC53ZWlnaHQoaXQu
+            d2VpZ2h0KQotICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuZmlsbE1heEhlaWdodCgpLCAvLyBTdHJldGNoIHRv
+            IGZpbGwgdGhlIHBhcmVudCBSb3cncyBoZWlnaHQKLSAgICAgICAgICAgICAgICAgICAgICAgICkKLSAgICAgICAgICAgICAg
+            ICAgICAgfQotICAgICAgICAgICAgICAgICAgICBidXR0b25zW2kgKyAxXS5sZXQgewotICAgICAgICAgICAgICAgICAgICAg
+            ICAgSW5uZXJCdXR0b24oCi0gICAgICAgICAgICAgICAgICAgICAgICAgICAgaXQsCi0gICAgICAgICAgICAgICAgICAgICAg
+            ICAgICAgTW9kaWZpZXIKLSAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgLndlaWdodChpdC53ZWlnaHQpCi0gICAg
+            ICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5maWxsTWF4SGVpZ2h0KCksIC8vIFN0cmV0Y2ggaGVyZSB0b28KLSAgICAg
+            ICAgICAgICAgICAgICAgICAgICkKKyAgICAgICAgICAgIC8vIFJlbmRlciBwYWlyZWQgYnV0dG9ucyAoYm90dG9tIHNlY3Rp
+            b24pCisgICAgICAgICAgICBmb3IgKGkgaW4gc2luZ2xlIHVudGlsIGJ1dHRvbnMuc2l6ZSBzdGVwIDIpIHsKKyAgICAgICAg
+            ICAgICAgICBCb3ggeworICAgICAgICAgICAgICAgICAgICBSb3coCisgICAgICAgICAgICAgICAgICAgICAgICBob3Jpem9u
+            dGFsQXJyYW5nZW1lbnQgPSBBcnJhbmdlbWVudC5zcGFjZWRCeSg0LmRwKSwKKyAgICAgICAgICAgICAgICAgICAgICAgIC8v
+            IEZvcmNlIHRoZSBSb3cgdG8gYmUgYXMgdGFsbCBhcyBpdHMgdGFsbGVzdCBjaGlsZAorICAgICAgICAgICAgICAgICAgICAg
+            ICAgbW9kaWZpZXIgPSBNb2RpZmllci5oZWlnaHQoSW50cmluc2ljU2l6ZS5NYXgpLAorICAgICAgICAgICAgICAgICAgICAp
+            IHsKKyAgICAgICAgICAgICAgICAgICAgICAgIGJ1dHRvbnNbaV0ubGV0IHsKKyAgICAgICAgICAgICAgICAgICAgICAgICAg
+            ICBJbm5lckJ1dHRvbigKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgaXQsCisgICAgICAgICAgICAgICAgICAg
+            ICAgICAgICAgICAgIE1vZGlmaWVyCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAud2VpZ2h0KGl0Lndl
+            aWdodCkKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC5maWxsTWF4SGVpZ2h0KCksIC8vIFN0cmV0Y2gg
+            dG8gZmlsbCB0aGUgcGFyZW50IFJvdydzIGhlaWdodAorICAgICAgICAgICAgICAgICAgICAgICAgICAgICkKKyAgICAgICAg
+            ICAgICAgICAgICAgICAgIH0KKyAgICAgICAgICAgICAgICAgICAgICAgIGJ1dHRvbnNbaSArIDFdLmxldCB7CisgICAgICAg
+            ICAgICAgICAgICAgICAgICAgICAgSW5uZXJCdXR0b24oCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIGl0LAor
+            ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBNb2RpZmllcgorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+            ICAgICAgLndlaWdodChpdC53ZWlnaHQpCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAuZmlsbE1heEhl
+            aWdodCgpLCAvLyBTdHJldGNoIGhlcmUgdG9vCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgKQorICAgICAgICAgICAg
+            ICAgICAgICAgICAgfQogICAgICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgfQogICAgICAgICAgICAgfQpA
+            QCAtNzcsNyArOTksMTEgQEAgZnVuIGRpYWxvZ0J1dHRvbnMoaWQ6IFN0cmluZywgY29udGVudDogKEBDb21wb3NhYmxlICgp
+            IC0+IExpc3Q8RGlhbG9nQnV0dG9uPikpID0KIH0KIAogQENvbXBvc2FibGUKLXByaXZhdGUgZnVuIElubmVyQnV0dG9uKGJ1
+            dHRvbjogRGlhbG9nQnV0dG9uLCBtb2RpZmllcjogTW9kaWZpZXIgPSBNb2RpZmllcikgeworcHJpdmF0ZSBmdW4gSW5uZXJC
+            dXR0b24oCisgICAgYnV0dG9uOiBEaWFsb2dCdXR0b24sCisgICAgbW9kaWZpZXI6IE1vZGlmaWVyID0gTW9kaWZpZXIsCisg
+            ICAgY29udGVudFBhZGRpbmc6IFBhZGRpbmdWYWx1ZXMgPSBQYWRkaW5nVmFsdWVzKDE2LmRwKSwKKykgewogICAgIC8vIFRy
+            YWNrIHRoZSBwcmVzcyBpbnRlcmFjdGlvbiBzdGF0ZSBmb3IgdGhlIGJ1dHRvbgogICAgIHZhbCBpbnRlcmFjdGlvblNvdXJj
+            ZSA9IHJlbWVtYmVyIHsgTXV0YWJsZUludGVyYWN0aW9uU291cmNlKCkgfQogICAgIHZhbCBpc1ByZXNzZWQgYnkgaW50ZXJh
+            Y3Rpb25Tb3VyY2UuY29sbGVjdElzUHJlc3NlZEFzU3RhdGUoKQpAQCAtMTExLDEwICsxMzcsMTggQEAgcHJpdmF0ZSBmdW4g
+            SW5uZXJCdXR0b24oYnV0dG9uOiBEaWFsb2dCdXR0b24sIG1vZGlmaWVyOiBNb2RpZmllciA9IE1vZGlmaWVyKSB7CiAgICAg
+            ICAgIG1vZGlmaWVyID0gbW9kaWZpZXIuZmlsbE1heFdpZHRoKCksCiAgICAgICAgIHNoYXBlID0gUm91bmRlZENvcm5lclNo
+            YXBlKDQuZHApLAogICAgICAgICBjb2xvcnMgPSBCdXR0b25EZWZhdWx0cy5idXR0b25Db2xvcnMoCi0gICAgICAgICAgICBj
+            b250YWluZXJDb2xvciA9IE1hdGVyaWFsVGhlbWUuY29sb3JTY2hlbWUucHJpbWFyeUNvbnRhaW5lciwKLSAgICAgICAgICAg
+            IGNvbnRlbnRDb2xvciA9IE1hdGVyaWFsVGhlbWUuY29sb3JTY2hlbWUub25QcmltYXJ5Q29udGFpbmVyLAorICAgICAgICAg
+            ICAgY29udGFpbmVyQ29sb3IgPSBpZiAoYnV0dG9uLmRlc3RydWN0aXZlKSB7CisgICAgICAgICAgICAgICAgTWF0ZXJpYWxU
+            aGVtZS5jb2xvclNjaGVtZS5lcnJvckNvbnRhaW5lcgorICAgICAgICAgICAgfSBlbHNlIHsKKyAgICAgICAgICAgICAgICBN
+            YXRlcmlhbFRoZW1lLmNvbG9yU2NoZW1lLnByaW1hcnlDb250YWluZXIKKyAgICAgICAgICAgIH0sCisgICAgICAgICAgICBj
+            b250ZW50Q29sb3IgPSBpZiAoYnV0dG9uLmRlc3RydWN0aXZlKSB7CisgICAgICAgICAgICAgICAgTWF0ZXJpYWxUaGVtZS5j
+            b2xvclNjaGVtZS5vbkVycm9yQ29udGFpbmVyCisgICAgICAgICAgICB9IGVsc2UgeworICAgICAgICAgICAgICAgIE1hdGVy
+            aWFsVGhlbWUuY29sb3JTY2hlbWUub25QcmltYXJ5Q29udGFpbmVyCisgICAgICAgICAgICB9LAogICAgICAgICApLAotICAg
+            ICAgICBjb250ZW50UGFkZGluZyA9IFBhZGRpbmdWYWx1ZXMoMTYuZHApLAorICAgICAgICBjb250ZW50UGFkZGluZyA9IGNv
+            bnRlbnRQYWRkaW5nLAogICAgICAgICBpbnRlcmFjdGlvblNvdXJjZSA9IGludGVyYWN0aW9uU291cmNlLCAvLyBCaW5kIHRo
+            ZSBpbnRlcmFjdGlvbiBzb3VyY2UKICAgICApIHsKICAgICAgICAgVGV4dChidXR0b24udGV4dCkKZGlmZiAtLWdpdCBhL2Fw
+            cC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9kaWFsb2cvaW5uZXIv
+            SW5zdGFsbFN1Y2Nlc3NEaWFsb2cua3QgYi9hcHAvc3JjL21haW4vamF2YS9jb20vcm9zYW4vaW5zdGFsbGVyL3VpL3BhZ2Uv
+            bWFpbi9pbnN0YWxsZXIvZGlhbG9nL2lubmVyL0luc3RhbGxTdWNjZXNzRGlhbG9nLmt0CmluZGV4IDU3N2MyOGEuLjA4NGVj
+            MWMgMTAwNjQ0Ci0tLSBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3Rh
+            bGxlci9kaWFsb2cvaW5uZXIvSW5zdGFsbFN1Y2Nlc3NEaWFsb2cua3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jv
+            c2FuL2luc3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL2RpYWxvZy9pbm5lci9JbnN0YWxsU3VjY2Vzc0RpYWxvZy5r
+            dApAQCAtNjMsNiArNjMsMjIgQEAgZnVuIGluc3RhbGxTdWNjZXNzRGlhbG9nKHZpZXdNb2RlbDogSW5zdGFsbGVyVmlld01v
+            ZGVsKTogRGlhbG9nUGFyYW1zIHsKICAgICAgICAgc2V0dGluZ3MuZGV0ZWN0WHBvc2VkTW9kdWxlICYmCiAgICAgICAgICAg
+            ICBpZiAoZWZmZWN0aXZlUHJpbWFyeUVudGl0eSBpcyBBcHBFbnRpdHkuQmFzZUVudGl0eSkgZWZmZWN0aXZlUHJpbWFyeUVu
+            dGl0eS5pc1hwb3NlZE1vZHVsZSBlbHNlIGZhbHNlCiAgICAgdmFsIGhhc1ByaXZpbGVnZSA9IGNvbmZpZy5pc1ByaXZpbGVn
+            ZWQoZGV2aWNlQ2FwYWJpbGl0eVByb3ZpZGVyKQorICAgIHZhbCBzaG93T3BlbkxTUG9zZWQgPSBpc1hwb3NlZE1vZHVsZSAm
+            JiBzZXR0aW5ncy5xdWlja09wZW5MU1Bvc2VkICYmIGhhc1ByaXZpbGVnZQorCisgICAgdmFsIGxhdW5jaEludGVudCA9IHJl
+            bWVtYmVyKHBhY2thZ2VOYW1lKSB7CisgICAgICAgIGlmIChwYWNrYWdlTmFtZS5pc05vdEVtcHR5KCkpIHsKKyAgICAgICAg
+            ICAgIGNvbnRleHQucGFja2FnZU1hbmFnZXIuZ2V0TGF1bmNoSW50ZW50Rm9yUGFja2FnZShwYWNrYWdlTmFtZSkKKyAgICAg
+            ICAgfSBlbHNlIHsKKyAgICAgICAgICAgIG51bGwKKyAgICAgICAgfQorICAgIH0KKworICAgIC8vIE9ubHkgb3Blbi9kZWxl
+            dGUvZmluaXNoIGZpdCBjb21mb3J0YWJseSBvbiBvbmUgcm93OyBleHRyYSBhY3Rpb25zIGtlZXAgdGhlIHN0YWNrZWQgbGF5
+            b3V0LgorICAgIHZhbCBjYW5EZWxldGVJbnN0YWxsUGFja2FnZSA9IHBhY2thZ2VOYW1lLmlzTm90RW1wdHkoKSAmJiAhdWlT
+            dGF0ZS5pc0luc3RhbGxQYWNrYWdlRGVsZXRlZAorICAgIHZhbCBhY3Rpb25Db3VudCA9CisgICAgICAgIChpZiAobGF1bmNo
+            SW50ZW50ICE9IG51bGwpIDEgZWxzZSAwKSArCisgICAgICAgICAgICAoaWYgKHNob3dPcGVuTFNQb3NlZCkgMSBlbHNlIDAp
+            ICsKKyAgICAgICAgICAgIChpZiAoY2FuRGVsZXRlSW5zdGFsbFBhY2thZ2UpIDEgZWxzZSAwKSArIDEKIAogICAgIHZhbCBi
+            YXNlUGFyYW1zID0gaW5zdGFsbEluZm9EaWFsb2coCiAgICAgICAgIHZpZXdNb2RlbCA9IHZpZXdNb2RlbCwKQEAgLTkxLDE1
+            ICsxMDcsOCBAQCBmdW4gaW5zdGFsbFN1Y2Nlc3NEaWFsb2codmlld01vZGVsOiBJbnN0YWxsZXJWaWV3TW9kZWwpOiBEaWFs
+            b2dQYXJhbXMgewogICAgICAgICB9LAogICAgICAgICBidXR0b25zID0gZGlhbG9nQnV0dG9ucygKICAgICAgICAgICAgIERp
+            YWxvZ1BhcmFtc1R5cGUuSW5zdGFsbGVySW5zdGFsbFN1Y2Nlc3MuaWQsCisgICAgICAgICAgICBzaW5nbGVSb3cgPSBhY3Rp
+            b25Db3VudCA9PSAzLAogICAgICAgICApIHsKLSAgICAgICAgICAgIHZhbCBsYXVuY2hJbnRlbnQgPSByZW1lbWJlcihwYWNr
+            YWdlTmFtZSkgewotICAgICAgICAgICAgICAgIGlmIChwYWNrYWdlTmFtZS5pc05vdEVtcHR5KCkpIHsKLSAgICAgICAgICAg
+            ICAgICAgICAgY29udGV4dC5wYWNrYWdlTWFuYWdlci5nZXRMYXVuY2hJbnRlbnRGb3JQYWNrYWdlKHBhY2thZ2VOYW1lKQot
+            ICAgICAgICAgICAgICAgIH0gZWxzZSB7Ci0gICAgICAgICAgICAgICAgICAgIG51bGwKLSAgICAgICAgICAgICAgICB9Ci0g
+            ICAgICAgICAgICB9Ci0KICAgICAgICAgICAgIGJ1aWxkTGlzdCB7CiAgICAgICAgICAgICAgICAgaWYgKGxhdW5jaEludGVu
+            dCAhPSBudWxsKSB7CiAgICAgICAgICAgICAgICAgICAgIGFkZCgKQEAgLTEzNSw3ICsxNDQsNyBAQCBmdW4gaW5zdGFsbFN1
+            Y2Nlc3NEaWFsb2codmlld01vZGVsOiBJbnN0YWxsZXJWaWV3TW9kZWwpOiBEaWFsb2dQYXJhbXMgewogICAgICAgICAgICAg
+            ICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAgICAgICAgKQogICAgICAgICAgICAgICAgIH0KLSAgICAgICAgICAgICAg
+            ICBpZiAoaXNYcG9zZWRNb2R1bGUgJiYgc2V0dGluZ3MucXVpY2tPcGVuTFNQb3NlZCAmJiBoYXNQcml2aWxlZ2UpIHsKKyAg
+            ICAgICAgICAgICAgICBpZiAoc2hvd09wZW5MU1Bvc2VkKSB7CiAgICAgICAgICAgICAgICAgICAgIGFkZCgKICAgICAgICAg
+            ICAgICAgICAgICAgICAgIERpYWxvZ0J1dHRvbihzdHJpbmdSZXNvdXJjZShSLnN0cmluZy5vcGVuX2xzcG9zZWQpKSB7CiAg
+            ICAgICAgICAgICAgICAgICAgICAgICAgICAgdmlld01vZGVsLmRpc3BhdGNoKEluc3RhbGxlclZpZXdBY3Rpb24uUHJlcGFy
+            ZUNsb3NlKQpAQCAtMTUwLDYgKzE1OSwxMyBAQCBmdW4gaW5zdGFsbFN1Y2Nlc3NEaWFsb2codmlld01vZGVsOiBJbnN0YWxs
+            ZXJWaWV3TW9kZWwpOiBEaWFsb2dQYXJhbXMgewogICAgICAgICAgICAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAg
+            ICAgICAgKQogICAgICAgICAgICAgICAgIH0KKyAgICAgICAgICAgICAgICBpZiAoY2FuRGVsZXRlSW5zdGFsbFBhY2thZ2Up
+            IHsKKyAgICAgICAgICAgICAgICAgICAgYWRkKAorICAgICAgICAgICAgICAgICAgICAgICAgRGlhbG9nQnV0dG9uKHN0cmlu
+            Z1Jlc291cmNlKFIuc3RyaW5nLmRlbGV0ZSksIGRlc3RydWN0aXZlID0gdHJ1ZSkgeworICAgICAgICAgICAgICAgICAgICAg
+            ICAgICAgIHZpZXdNb2RlbC5kaXNwYXRjaChJbnN0YWxsZXJWaWV3QWN0aW9uLkRlbGV0ZUluc3RhbGxQYWNrYWdlKQorICAg
+            ICAgICAgICAgICAgICAgICAgICAgfSwKKyAgICAgICAgICAgICAgICAgICAgKQorICAgICAgICAgICAgICAgIH0KICAgICAg
+            ICAgICAgICAgICBhZGQoCiAgICAgICAgICAgICAgICAgICAgIERpYWxvZ0J1dHRvbihzdHJpbmdSZXNvdXJjZShSLnN0cmlu
+            Zy5maW5pc2gpKSB7CiAgICAgICAgICAgICAgICAgICAgICAgICB2aWV3TW9kZWwuZGlzcGF0Y2goSW5zdGFsbGVyVmlld0Fj
+            dGlvbi5DbG9zZSkKZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9qYXZhL2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9t
+            aXVpeC9pbnN0YWxsZXIvc2hlZXRjb250ZW50L0luc3RhbGxTdWNjZXNzQ29udGVudC5rdCBiL2FwcC9zcmMvbWFpbi9qYXZh
+            L2NvbS9yb3Nhbi9pbnN0YWxsZXIvdWkvcGFnZS9taXVpeC9pbnN0YWxsZXIvc2hlZXRjb250ZW50L0luc3RhbGxTdWNjZXNz
+            Q29udGVudC5rdAppbmRleCA2YjU4ZDcyLi5mM2VlNmZkIDEwMDY0NAotLS0gYS9hcHAvc3JjL21haW4vamF2YS9jb20vcm9z
+            YW4vaW5zdGFsbGVyL3VpL3BhZ2UvbWl1aXgvaW5zdGFsbGVyL3NoZWV0Y29udGVudC9JbnN0YWxsU3VjY2Vzc0NvbnRlbnQu
+            a3QKKysrIGIvYXBwL3NyYy9tYWluL2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21pdWl4L2luc3RhbGxlci9z
+            aGVldGNvbnRlbnQvSW5zdGFsbFN1Y2Nlc3NDb250ZW50Lmt0CkBAIC0xMSw2ICsxMSw3IEBAIGltcG9ydCBhbmRyb2lkeC5j
+            b21wb3NlLmZvdW5kYXRpb24ubGF5b3V0LmZpbGxNYXhXaWR0aAogaW1wb3J0IGFuZHJvaWR4LmNvbXBvc2UuZm91bmRhdGlv
+            bi5sYXlvdXQuaGVpZ2h0CiBpbXBvcnQgYW5kcm9pZHguY29tcG9zZS5mb3VuZGF0aW9uLmxheW91dC5uYXZpZ2F0aW9uQmFy
+            c1BhZGRpbmcKIGltcG9ydCBhbmRyb2lkeC5jb21wb3NlLmZvdW5kYXRpb24ubGF5b3V0LnBhZGRpbmcKK2ltcG9ydCBhbmRy
+            b2lkeC5jb21wb3NlLm1hdGVyaWFsMy5NYXRlcmlhbFRoZW1lCiBpbXBvcnQgYW5kcm9pZHguY29tcG9zZS5ydW50aW1lLkNv
+            bXBvc2FibGUKIGltcG9ydCBhbmRyb2lkeC5jb21wb3NlLnJ1bnRpbWUuZ2V0VmFsdWUKIGltcG9ydCBhbmRyb2lkeC5jb21w
+            b3NlLnJ1bnRpbWUucmVtZW1iZXJDb3JvdXRpbmVTY29wZQpAQCAtMTMzLDYgKzEzNCwxOSBAQCBmdW4gSW5zdGFsbFN1Y2Nl
+            c3NDb250ZW50KAogICAgICAgICAgICAgICAgICksCiAgICAgICAgICAgICAgICAgb25DbGljayA9IG9uQ2xvc2UsCiAgICAg
+            ICAgICAgICApCisgICAgICAgICAgICBpZiAoYXBwSW5mby5wYWNrYWdlTmFtZS5pc05vdEVtcHR5KCkgJiYgIXVpU3RhdGUu
+            aXNJbnN0YWxsUGFja2FnZURlbGV0ZWQpIHsKKyAgICAgICAgICAgICAgICBUZXh0QnV0dG9uKAorICAgICAgICAgICAgICAg
+            ICAgICB0ZXh0ID0gc3RyaW5nUmVzb3VyY2UoUi5zdHJpbmcuZGVsZXRlKSwKKyAgICAgICAgICAgICAgICAgICAgbW9kaWZp
+            ZXIgPSBNb2RpZmllci53ZWlnaHQoMWYpLAorICAgICAgICAgICAgICAgICAgICBjb2xvcnMgPSBCdXR0b25EZWZhdWx0cy50
+            ZXh0QnV0dG9uQ29sb3JzKAorICAgICAgICAgICAgICAgICAgICAgICAgY29sb3IgPSBpZiAoaXNEeW5hbWljQ29sb3IpIE1p
+            dWl4VGhlbWUuY29sb3JTY2hlbWUuc2Vjb25kYXJ5Q29udGFpbmVyIGVsc2UgTWl1aXhUaGVtZS5jb2xvclNjaGVtZS5zZWNv
+            bmRhcnlWYXJpYW50LAorICAgICAgICAgICAgICAgICAgICAgICAgdGV4dENvbG9yID0gTWF0ZXJpYWxUaGVtZS5jb2xvclNj
+            aGVtZS5lcnJvciwKKyAgICAgICAgICAgICAgICAgICAgKSwKKyAgICAgICAgICAgICAgICAgICAgb25DbGljayA9IHsKKyAg
+            ICAgICAgICAgICAgICAgICAgICAgIHZpZXdNb2RlbC5kaXNwYXRjaChJbnN0YWxsZXJWaWV3QWN0aW9uLkRlbGV0ZUluc3Rh
+            bGxQYWNrYWdlKQorICAgICAgICAgICAgICAgICAgICB9LAorICAgICAgICAgICAgICAgICkKKyAgICAgICAgICAgIH0KICAg
+            ICAgICAgICAgIGlmIChpbnRlbnQgIT0gbnVsbCkgewogICAgICAgICAgICAgICAgIFRleHRCdXR0b24oCiAgICAgICAgICAg
+            ICAgICAgICAgIHRleHQgPSBzdHJpbmdSZXNvdXJjZShSLnN0cmluZy5vcGVuKSwKZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFp
+            bi9yZXMvdmFsdWVzLXpoLXJDTi9zdHJpbmdzLnhtbCBiL2FwcC9zcmMvbWFpbi9yZXMvdmFsdWVzLXpoLXJDTi9zdHJpbmdz
+            LnhtbAppbmRleCA1MTYyNjhjLi40ZWM2OGM4IDEwMDY0NAotLS0gYS9hcHAvc3JjL21haW4vcmVzL3ZhbHVlcy16aC1yQ04v
+            c3RyaW5ncy54bWwKKysrIGIvYXBwL3NyYy9tYWluL3Jlcy92YWx1ZXMtemgtckNOL3N0cmluZ3MueG1sCkBAIC0yODEsNiAr
+            MjgxLDcgQEAKICAgICA8c3RyaW5nIG5hbWU9ImRlbGV0ZSI+5Yig6ZmkPC9zdHJpbmc+CiAgICAgPHN0cmluZyBuYW1lPSJy
+            ZXN0b3JlIj7mgaLlpI08L3N0cmluZz4KICAgICA8c3RyaW5nIG5hbWU9ImRlbGV0ZV9zdWNjZXNzIj7liKDpmaTmiJDlip88
+            L3N0cmluZz4KKyAgICA8c3RyaW5nIG5hbWU9ImRlbGV0ZV9wYWNrYWdlX2ZhaWxlZCI+5peg5rOV5Yig6Zmk5a6J6KOF5YyF
+            PC9zdHJpbmc+CiAgICAgPHN0cmluZyBuYW1lPSJsb2FkaW5nIj7liqDovb3kuK3igKY8L3N0cmluZz4KICAgICA8c3RyaW5n
+            IG5hbWU9ImNvbmZpZ19nbG9iYWxfZGVmYXVsdCI+5YWo5bGA6buY6K6kPC9zdHJpbmc+CiAgICAgPHN0cmluZyBuYW1lPSJj
+            b25maWdfc3RhdHVzX2luYWN0aXZlIj7mnKrnlJ/mlYg8L3N0cmluZz4KZGlmZiAtLWdpdCBhL2FwcC9zcmMvbWFpbi9yZXMv
+            dmFsdWVzL3N0cmluZ3MueG1sIGIvYXBwL3NyYy9tYWluL3Jlcy92YWx1ZXMvc3RyaW5ncy54bWwKaW5kZXggNGY1ZDM0NS4u
+            OTE3ZjI4MyAxMDA2NDQKLS0tIGEvYXBwL3NyYy9tYWluL3Jlcy92YWx1ZXMvc3RyaW5ncy54bWwKKysrIGIvYXBwL3NyYy9t
+            YWluL3Jlcy92YWx1ZXMvc3RyaW5ncy54bWwKQEAgLTI4OCw2ICsyODgsNyBAQAogICAgIDxzdHJpbmcgbmFtZT0iZGVsZXRl
+            Ij5EZWxldGU8L3N0cmluZz4KICAgICA8c3RyaW5nIG5hbWU9InJlc3RvcmUiPlVuZG88L3N0cmluZz4KICAgICA8c3RyaW5n
+            IG5hbWU9ImRlbGV0ZV9zdWNjZXNzIj5TdWNjZXNzZnVsbHkgZGVsZXRlZDwvc3RyaW5nPgorICAgIDxzdHJpbmcgbmFtZT0i
+            ZGVsZXRlX3BhY2thZ2VfZmFpbGVkIj5VbmFibGUgdG8gZGVsZXRlIHRoZSBpbnN0YWxsYXRpb24gcGFja2FnZTwvc3RyaW5n
+            PgogICAgIDxzdHJpbmcgbmFtZT0ibG9hZGluZyI+TG9hZGluZ+KApjwvc3RyaW5nPgogICAgIDxzdHJpbmcgbmFtZT0iY29u
+            ZmlnX2dsb2JhbF9kZWZhdWx0Ij5HbG9iYWwgRGVmYXVsdDwvc3RyaW5nPgogICAgIDxzdHJpbmcgbmFtZT0iY29uZmlnX3N0
+            YXR1c19pbmFjdGl2ZSI+SW5hY3RpdmU8L3N0cmluZz4KZGlmZiAtLWdpdCBhL2FwcC9zcmMvdGVzdC9qYXZhL2NvbS9yb3Nh
+            bi9pbnN0YWxsZXIvdWkvcGFnZS9tYWluL2luc3RhbGxlci9JbnN0YWxsZXJTZWxlY3Rpb25UZXN0Lmt0IGIvYXBwL3NyYy90
+            ZXN0L2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL0luc3RhbGxlclNlbGVjdGlvblRl
+            c3Qua3QKaW5kZXggMTAxNGQ1MC4uMTA1MDRiNCAxMDA2NDQKLS0tIGEvYXBwL3NyYy90ZXN0L2phdmEvY29tL3Jvc2FuL2lu
+            c3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL0luc3RhbGxlclNlbGVjdGlvblRlc3Qua3QKKysrIGIvYXBwL3NyYy90
+            ZXN0L2phdmEvY29tL3Jvc2FuL2luc3RhbGxlci91aS9wYWdlL21haW4vaW5zdGFsbGVyL0luc3RhbGxlclNlbGVjdGlvblRl
+            c3Qua3QKQEAgLTEyLDYgKzEyLDcgQEAgaW1wb3J0IGNvbS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLmVuZ2luZS5tb2RlbC5w
+            YWNrYWdlaW5mby5QYWNrYWdlSWRlbnRpdHlTdGF0dXMKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5lbmdp
+            bmUubW9kZWwucGFja2FnZWluZm8uU2lnbmF0dXJlTWF0Y2hTdGF0dXMKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRv
+            bWFpbi5lbmdpbmUubW9kZWwuc291cmNlLkRhdGFFbnRpdHkKIGltcG9ydCBjb20ucm9zYW4uaW5zdGFsbGVyLmRvbWFpbi5l
+            bmdpbmUubW9kZWwuc291cmNlLkRhdGFUeXBlCitpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5naW5lLnVz
+            ZWNhc2UuRGVsZXRlSW5zdGFsbFBhY2thZ2VVc2VDYXNlCiBpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5n
+            aW5lLnVzZWNhc2UuR2V0QXBwSWNvbkNvbG9yVXNlQ2FzZQogaW1wb3J0IGNvbS5yb3Nhbi5pbnN0YWxsZXIuZG9tYWluLmVu
+            Z2luZS51c2VjYXNlLkdldEFwcEljb25Vc2VDYXNlCiBpbXBvcnQgY29tLnJvc2FuLmluc3RhbGxlci5kb21haW4uZW5naW5l
+            LnVzZWNhc2UuR2V0QXBwTGFiZWxVc2VDYXNlCkBAIC01MzQsNiArNTM1LDcgQEAgY2xhc3MgSW5zdGFsbGVyU2VsZWN0aW9u
+            VGVzdCB7CiAgICAgICAgICAgICAgICAgY2hlY2sobmFtZSA9PSAiaXNTeXN0ZW1BcHAiKQogICAgICAgICAgICAgICAgIHRy
+            dWUKICAgICAgICAgICAgIH0sCisgICAgICAgICAgICBkZWxldGVJbnN0YWxsUGFja2FnZVVzZUNhc2UgPSBEZWxldGVJbnN0
+            YWxsUGFja2FnZVVzZUNhc2Uoc3R1YigpKSwKICAgICAgICAgKQogCiAgICAgICAgIGZ1biBsb2FkKHJlc3VsdHM6IExpc3Q8
+            UGFja2FnZUFuYWx5c2lzUmVzdWx0Pikgewo=
+
+        run: |
+          set -euo pipefail
+          PATCH="$RUNNER_TEMP/patch.diff"
+          printf '%s' "$PATCH_B64" | base64 -d > "$PATCH"
+          echo "Patch size: $(wc -c < "$PATCH") bytes"
+          if git apply --3way "$PATCH"; then
+            echo "Patch applied cleanly"
+          else
+            echo "::error::Failed to apply the embedded patch"
+            git status --short
+            exit 1
           fi
-          FINASU_SHA=$(git rev-parse --short HEAD)
-          FINASU_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "$REF")
-          KSUVER="${FINASU_TAG#v}"
-          echo "FinaSU: ref=$REF tag=$FINASU_TAG sha=$FINASU_SHA"
+          echo "--- files changed ---"
+          git status --short
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
+          build-scan-terms-of-use-agree: "yes"
+          build-scan-publish: false
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Resolve build inputs
+        id: cfg
+        run: |
+          FLAVOR="${{ inputs.flavor }}"
+          BUILD_TYPE="${{ inputs.build_type }}"
+          APP_ID="${{ inputs.app_id }}"
+          FLAVOR="${FLAVOR:-Preview}"
+          BUILD_TYPE="${BUILD_TYPE:-release}"
+
+          TASK="assemble${FLAVOR}${BUILD_TYPE^}"
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+
+          echo "flavor=$FLAVOR" >> "$GITHUB_OUTPUT"
+          echo "build_type=$BUILD_TYPE" >> "$GITHUB_OUTPUT"
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+          echo "app_id=$APP_ID" >> "$GITHUB_OUTPUT"
+          echo "app_id_label=${APP_ID:-<default>}" >> "$GITHUB_OUTPUT"
+          echo "Building $TASK (appId override: ${APP_ID:-<default>})"
+
+      # 可选：只有配置了签名密钥才执行，否则 Gradle 回退到 debug 签名（仍可安装）
+      - name: Decode and set up signing key
+        id: signing
+        env:
+          SIGNING_KEY_STORE_BASE64: ${{ secrets.SIGNING_KEY_STORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -z "${SIGNING_STORE_PASSWORD:-}" ] || [ -z "${SIGNING_KEY_STORE_BASE64:-}" ] || [ -z "${SIGNING_KEY_PASSWORD:-}" ] || [ -z "${SIGNING_KEY_ALIAS:-}" ]; then
+            echo "No signing secrets configured, Gradle will use the debug keystore."
+            echo "signed=debug" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "signed=custom" >> "$GITHUB_OUTPUT"
+          mkdir -p keystore
+          echo "${SIGNING_KEY_STORE_BASE64}" | base64 --decode > keystore/ci.jks
           {
-            echo "FINASU_REF_USED=$REF"
-            echo "FINASU_TAG=$FINASU_TAG"
-            echo "FINASU_SHA=$FINASU_SHA"
-            echo "KSUVER=$KSUVER"
-          } >> "$GITHUB_ENV"
+            echo "storeFile=keystore/ci.jks"
+            echo "keyAlias=${SIGNING_KEY_ALIAS}"
+            echo "keyPassword=${SIGNING_KEY_PASSWORD}"
+            echo "storePassword=${SIGNING_STORE_PASSWORD}"
+          } > keystore.properties
 
-          # 3) 管理器 APK：打包进 AnyKernel3，并把它的证书指纹写进内核的信任槽位
-          mkdir -p "$WS/manager"
-          if [ "$BUNDLE_MANAGER" = "true" ]; then
-            APK_URL=$(api "https://api.github.com/repos/LyraVoid/FinaSU/releases/tags/${FINASU_TAG}" | jq -r '[.assets[] | select(.name|endswith(".apk"))][0].browser_download_url // empty' || true)
-            if [ -z "$APK_URL" ]; then
-              APK_URL=$(api "https://api.github.com/repos/LyraVoid/FinaSU/releases/latest" | jq -r '[.assets[] | select(.name|endswith(".apk"))][0].browser_download_url // empty' || true)
-            fi
-            if [ -n "$APK_URL" ]; then
-              echo "下载管理器: $APK_URL"
-              curl -fL --retry 3 -o "$WS/manager/FinaSU_Manager.apk" "$APK_URL"
-              python3 "$WS/Action-Build/scripts/apk_cert_info.py" "$WS/manager/FinaSU_Manager.apk" --github-env
-              echo "MANAGER_APK=$WS/manager/FinaSU_Manager.apk" >> "$GITHUB_ENV"
-            else
-              echo "::warning title=Manager APK::未找到 FinaSU 管理器 APK，将使用 FinaSU 默认签名槽位编译，管理器可能无法识别内核"
-            fi
-          fi
-
-          # 4) 挂进内核树：drivers/kernelsu -> FinaSU/kernel，并改写 Makefile/Kconfig
-          cd "$WS/kernel_platform/common"
-          FINASU_DIR="$WS/FinaSU" FINASU_KEEP_SOURCE=1 \
-            sh "$WS/FinaSU/kernel/setup.sh" --dir "$WS/FinaSU"
-          [ -e drivers/kernelsu ] || { echo "::error::FinaSU 集成失败：drivers/kernelsu 未创建"; exit 1; }
-          grep -q 'kernelsu' drivers/Makefile || { echo "::error::FinaSU 集成失败：drivers/Makefile 未写入"; exit 1; }
-          # setup.sh 用 sed 在每个 endmenu 前插入 source，若 Kconfig 有多个 endmenu 会重复引入，这里去重
-          KCONFIG_HITS=$(grep -c 'drivers/kernelsu/Kconfig' drivers/Kconfig || true)
-          if [ "${KCONFIG_HITS:-0}" -gt 1 ]; then
-            awk '!(/drivers\/kernelsu\/Kconfig/ && seen++)' drivers/Kconfig > drivers/Kconfig.tmp && mv drivers/Kconfig.tmp drivers/Kconfig
-            echo "已去重 drivers/Kconfig 中的 kernelsu 引入（原 ${KCONFIG_HITS} 处）"
-          fi
-          echo "✅ FinaSU $FINASU_TAG@$FINASU_SHA 已挂载到 drivers/kernelsu"
-
-      - name: Apply Patches (SUSFS)
+      - name: Build APK
         env:
-          FILE: ${{ github.event.inputs.FILE }}
-        run: |
-          cd kernel_workspace
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-            SUSFS_META="${{ github.event.inputs.SUSFS_META }}"
-            git clone https://gitlab.com/simonpunk/susfs4ksu.git -b gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}${{ github.event.inputs.SUSFS_DEV == 'true' && '-dev' || '' }}
-            cd susfs4ksu
-            if [ -n "$SUSFS_META" ]; then
-              if [[ "$SUSFS_META" =~ ^[0-9]+$ ]]; then
-                git checkout HEAD~$SUSFS_META
-              else
-                git checkout "$SUSFS_META"
-              fi
-            else
-              echo "SUSFS_META 为空，使用最新上游 SUSFS"
-            fi
-            cd ..
-          fi
-          if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ]; then
-            git clone https://github.com/Sakion-Team/Re-Kernel.git
-          fi
-          if [ "${{ github.event.inputs.LZ4_UPDATE }}" = "true" ]; then
-            git clone https://github.com/Numbersf/lz4_oplus.git
-          fi
-          git clone https://github.com/SukiSU-Nova/SukiSU_patch.git
-          cd kernel_platform
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-            echo "正在拉取susfs补丁"
-            cp ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
-            cp ../susfs4ksu/kernel_patches/fs/* ./common/fs/
-            cp ../susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
-          fi
-
-          if [[ "${{ github.event.inputs.ZRAM }}" == 1* ]]; then
-            echo "正在拉取zram补丁"
-            cp -r ../SukiSU_patch/other/zram/lz4k/include/linux/* ./common/include/linux/
-            cp -r ../SukiSU_patch/other/zram/lz4k/lib/* ./common/lib/
-            cp -r ../SukiSU_patch/other/zram/lz4k/crypto/* ./common/crypto/
-            cp -r ../SukiSU_patch/other/zram/lz4k_oplus ./common/lib/
-          fi
-
-          cd ./common
-
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-            kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" apply "$PWD" || echo "::warning::SusfsCompat apply 失败"
-          fi
-
-          if [ "$KMI" == "android13-5.15" ] && [ "$SUBLEVEL" -lt 123 ]; then
-            echo "修复内核版本为5.15.0~5.15.123仅支持旧版C库造成的一些bug"
-            cp "${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/fix_5.15.legacy" ./fix_5.15.legacy.patch
-            patch -p1 < fix_5.15.legacy.patch
-            echo "fix_5.15_patch完成"
-          fi
-
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-            echo "正在打susfs补丁"
-            kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsContext.kts" "$PWD" "$PWD/50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch"
-            patch -p1 < 50_add_susfs_in_gki-${{ env.KANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
-            kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" postfix "$PWD" || echo "::warning::SusfsCompat postfix 失败"
-            kotlin "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/SusfsCompat.kts" revert "$PWD" || echo "::warning::SusfsCompat revert 失败"
-            echo "susfs_patch完成"
-          fi
-          source $REJ_CHECKER
-          check_rejects .
-
-      # OGKI转换GKI，无需修改 dtbo 开机
-      - name: Apply Convert HMBIRD_OGKI to HMBIRD_GKI
-        if: ${{ (fromJSON(env.VERSIONLEVEL) > 6 || (fromJSON(env.VERSIONLEVEL) == 6 && fromJSON(env.PATCHLEVEL) >= 6)) && github.event.inputs.SCHED_HMBIRD == 'false' }}
-        run: |
-          PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
-          cd kernel_workspace/kernel_platform/common
-          for p in ./kernel/sched/hmbird* ./vendor/oplus/kernel/cpu/sched_ext/hmbird*; do
-            [ -d "$p" ] && {
-              echo "源码中风驰代码已经存在，启用二次回退"
-              exit 0
-            }
-          done
-          sed -i '1iobj-y += hmbird_patch.o' drivers/Makefile
-          echo "正在打OGKI转换GKI补丁"
-          patch -p1 -F 3 < "${PATCH_DIR}/hmbird_patch.patch" || true
-          echo "OGKI转换GKI_patch完成"
-          source $REJ_CHECKER
-          check_rejects .
-
-      - name: Apply BBRv3
-        if: ${{ github.event.inputs.CCM == 'true' && env.KMI != 'android16-6.12' }}
-        run: |
-          PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
-          cd kernel_workspace/kernel_platform/common
-          patch -p1 < "${PATCH_DIR}/bbrv3/0001-net-tcp-backport-BBRv3-to-$KMI.patch"
-          if [ "$KMI" = "android12-5.10" ]; then
-            if ! grep -qF 'int proc_dou8vec_minmax(' ./include/linux/sysctl.h; then
-              patch -p1 < "${PATCH_DIR}/bbrv3/sysctl_add_proc_dou8vec_minmax.patch"
-              patch -p1 < "${PATCH_DIR}/bbrv3/sysctl_fix_data-races_in_proc_dou8vec_minmax.patch"
-            fi
-          fi
-          source $REJ_CHECKER
-          check_rejects .
-
-      - name: Apply UNICODE_BYPASS
-        if: ${{ github.event.inputs.UNICODE_BYPASS == 'true' }}
-        run: |
-          PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
-          cd kernel_workspace/kernel_platform/common
-          if [ "$VERSIONLEVEL" -lt 6 ]; then
-            patch -p1 --forward < "${PATCH_DIR}/unicode_bypass_fix_6.1-.patch" || true
-          else
-            patch -p1 --forward < "${PATCH_DIR}/unicode_bypass_fix_6.1+.patch" || true
-          fi
-          source $REJ_CHECKER
-          check_rejects .
-
-      - name: Apply RE_KERNEL
-        if: ${{ github.event.inputs.RE_KERNEL == 'true' }}
-        run: |
-          RE_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Re-Kernel/LKM-Source"
-          cd kernel_workspace/kernel_platform/common
-          sed -i '/endmenu/i source "drivers/rekernel/Kconfig"' drivers/Kconfig
-          sed -i '$a \#Re-Kernel Support\nobj-$(CONFIG_REKERNEL) += rekernel/' drivers/Makefile
-          mkdir -p drivers/rekernel
-          cp -r "${RE_DIR}"/* drivers/rekernel/
-          if [ -f BUILD.bazel ]; then
-            sed -i '0,/name = "kernel_aarch64",/{/module_implicit_outs/s|,$| + ["drivers/rekernel/rekernel.ko"],|}' BUILD.bazel
-          fi
-
-      - name: Apply DROID_SPACES
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
-        if: ${{ github.event.inputs.DROID_SPACES == 'true' }}
-        run: |
-          PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches"
-          cd kernel_workspace/kernel_platform/common
-          # 注释掉原始的 sysv 结构体定义
-          sed -i 's/^\(\t\)struct sysv_sem\b.*sysvsem;/\1\/\/ struct sysv_sem\t\t\tsysvsem;/' include/linux/sched.h
-          sed -i 's/^\(\t\)struct sysv_shm\b.*sysvshm;/\1\/\/ struct sysv_shm\t\t\tsysvshm;/' include/linux/sched.h
-
-          if [ "$KMI" = "android12-5.10" ]; then
-            echo "为 android12-5.10 修复 sysvipc KABI 绕过及 POSIX_MQUEUE ABI 填充问题..."
-            sed -i '/^\tconst struct sched_class\t\*sched_class;/a \\n#ifndef __GENKSYMS__\n\tstruct sysv_sem\t\t\tsysvsem;\n\tstruct sysv_shm\t\t\tsysvshm;\n#endif\n' include/linux/sched.h
-            sed -i 's/^\tunsigned long mq_bytes;\t\/\* How many bytes can be allocated to mqueue[?] \*\//\t\/\/unsigned long mq_bytes;\t\/* How many bytes can be allocated to mqueue? *\//' include/linux/sched/user.h
-            sed -i '/struct ratelimit_state ratelimit;/,/ANDROID_OEM_DATA_ARRAY(1, 2);/{/^\tANDROID_KABI_RESERVE(1);/{N;N;s/^\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);/#if defined(CONFIG_POSIX_MQUEUE)\n\tANDROID_KABI_USE(1, unsigned long mq_bytes);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);\n#else\n\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_OEM_DATA_ARRAY(1, 2);\n#endif/}}' include/linux/sched/user.h
-          # 检查 sched.h 并修改 KABI 槽位或指针
-          elif grep -q "sched_dl_entity.*\*dl_server" include/linux/sched.h; then
-            echo "✅ 检测到 dl_server 指针，使用 packed union 方案"
-            sed -i 's|\tstruct sched_entity\t\tse;|#ifdef CONFIG_SYSVIPC\n\tunion {\n\t\tchar __kabi_ignored_0;\n\t\tstruct sysv_sem\t\t\tsysvsem;\n\t}__attribute__((packed));\n\tunion {\n\t\tchar __kabi_ignored_1;\n\t\tstruct sysv_shm\t\t\tsysvshm;\n\t}__attribute__((packed));\n#endif\n\n\tstruct sched_entity\t\tse;|' include/linux/sched.h
-          elif grep -q "ANDROID_KABI_USE(1," include/linux/sched.h; then
-            echo "✅ 检测到 USE(1)，使用槽位 6,7,8"
-            sed -i -e '/ANDROID_KABI_RESERVE(6);/{N;N;s|\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(6, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(7); ANDROID_KABI_RESERVE(8), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);\n#endif|;}' include/linux/sched.h
-          elif grep -q "ANDROID_KABI_RESERVE(1);" include/linux/sched.h; then
-            echo "✅ 检测到 RESERVE(1)，使用槽位 1,2,3"
-            sed -i -e '/ANDROID_KABI_RESERVE(1);/{N;N;N;N;N;N;N;s|\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(1, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(2); ANDROID_KABI_RESERVE(3), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(1);\n\tANDROID_KABI_RESERVE(2);\n\tANDROID_KABI_RESERVE(3);\n#endif\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);\n\tANDROID_KABI_RESERVE(7);\n\tANDROID_KABI_RESERVE(8);|;}' include/linux/sched.h
-          elif grep -q "ANDROID_KABI_RESERVE(3);" include/linux/sched.h; then
-            echo "✅ fallback，使用槽位 3,4,5"
-            sed -i -e '/ANDROID_KABI_RESERVE(3);/{N;N;N;s|\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n\tANDROID_KABI_RESERVE(6);|#ifdef CONFIG_SYSVIPC\n\tANDROID_KABI_USE(3, struct sysv_sem sysvsem);\n\t_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(4); ANDROID_KABI_RESERVE(5), struct sysv_shm sysvshm);\n#else\n\tANDROID_KABI_RESERVE(3);\n\tANDROID_KABI_RESERVE(4);\n\tANDROID_KABI_RESERVE(5);\n#endif\n\tANDROID_KABI_RESERVE(6);|;}' include/linux/sched.h
-          else
-            echo "❌ 无法通过上下文精准匹配 KABI 槽位或对应指针"
-            exit 9
-          fi
-
-          echo "为 oplus_bsp_midas 模块返回幽灵任务以避免空指针崩溃..."
-          patch -p1 --forward < "${PATCH_DIR}/ghost-task-for-midas.patch" || true
-
-          if [ "$KMI" = "android16-6.12" ]; then
-            rm -f include/uapi/linux/ntsync.h
-            rm -f drivers/misc/ntsync.c
-            echo "补全 IPC NS 符号导出..."
-            if ! grep -q 'EXPORT_SYMBOL.*put_ipc_ns' ./ipc/namespace.c; then
-              echo -e '\nEXPORT_SYMBOL_GPL(put_ipc_ns);' >> ./ipc/namespace.c
-            fi
-            if ! grep -q 'EXPORT_SYMBOL.*init_ipc_ns' ./ipc/msgutil.c; then
-              echo -e '\nEXPORT_SYMBOL_GPL(init_ipc_ns);' >> ./ipc/msgutil.c
-            fi
-          fi
-          echo "拓展 ntsync 支持..."
-          patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_base.patch" || true
-          if [[ "$FILE" == oneplus_10r* ]]; then
-            patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_compat_android12-5.10_14.patch" || true
-          else
-            patch -p1 --forward < "${PATCH_DIR}/ntsync/ntsync_compat_$([ -f "${PATCH_DIR}/ntsync/ntsync_compat_${KMI}_${ANDROID_SHORT_VERSION}.patch" ] && echo "${KMI}_${ANDROID_SHORT_VERSION}" || echo "${KMI}").patch" || true
-          fi
-          source $REJ_CHECKER
-          check_rejects .
-
-      - name: Apply LZ4_DEV
-        if: ${{ github.event.inputs.LZ4_UPDATE == 'true' }}
+          # GitHub Packages 上的 miuix 依赖必须认证才能解析
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          LZ4_REPO="${GITHUB_WORKSPACE}/kernel_workspace/lz4_oplus"
-          cd kernel_workspace/kernel_platform/common
-          . "${LZ4_REPO}/apply_lz4_oplus.sh"
+          ARGS=("${{ steps.cfg.outputs.task }}" --stacktrace)
+          if [ -n "${{ steps.cfg.outputs.app_id }}" ]; then
+            ARGS+=("-PAPP_ID=${{ steps.cfg.outputs.app_id }}")
+          fi
+          ./gradlew "${ARGS[@]}"
 
-      - name: Apply ZRAM
-        if: startsWith(github.event.inputs.ZRAM, '1/')
+      - name: Collect APK
+        id: apk
         run: |
-          ZRAM="${{ github.event.inputs.ZRAM }}"
-          if [[ "$(grep -o '/' <<< "$ZRAM" | wc -l)" -lt 2 ]]; then
-            echo "错误: ZRAM 参数缺少必要的分隔符 '/'，格式应为: 总开关0关1开/算法名(前面输入0时无效)/大小(前面输入0时无效)"
-            exit 10
-          fi
-          # 解析字段：开关状态 / 算法名 / 大小
-          IFS='/' read -r ZRAM_SWSTA ZRAM_ALGO ZRAM_SIZE <<< "$ZRAM"
-          echo "ZRAM_ALGO=$ZRAM_ALGO" >> $GITHUB_ENV
-          echo "ZRAM_ALGO_U=${ZRAM_ALGO^^}" >> $GITHUB_ENV
-          echo "ZRAM_SIZE=$ZRAM_SIZE" >> $GITHUB_ENV
+          set -euo pipefail
+          FLAVOR="${{ steps.cfg.outputs.flavor }}"
+          BUILD_TYPE="${{ steps.cfg.outputs.build_type }}"
+          SHORT_SHA="${{ steps.cfg.outputs.short_sha }}"
 
-          PATCH_DIR="${GITHUB_WORKSPACE}/kernel_workspace/SukiSU_patch/other/zram/zram_patch/${{ env.KERNEL_VERSION }}"
-          cd kernel_workspace/kernel_platform/common
-          if [[ "$KERNEL_VERSION" == "5.10" && "${CPU}" == mt* ]]; then
-            sed -i 's/select CRYPTO_LZO/depends on CRYPTO_LZO/' ./mm/oplus_mm/hybridswap_zram/Kconfig
-          fi
-          echo "正在打lz4kd补丁"
-          patch -p1 -F 3 < "${PATCH_DIR}/lz4kd.patch" || true
-          echo 'lz4kd_patch完成'
-          echo "正在打lz4k_oplus补丁"
-          patch -p1 -F 3 < "${PATCH_DIR}/lz4k_oplus.patch" || true
-          echo 'lz4k_oplus_patch完成'
-          source $REJ_CHECKER
-          check_rejects .
-
-      - name: Apply SCHED_HMBIRD
-        env:
-          FILE: ${{ github.event.inputs.FILE }}
-        if: ${{ github.event.inputs.SCHED_HMBIRD == 'true' }}
-        run: |
-          cd kernel_workspace/kernel_platform/common
-          CLEAN_FILE="${FILE//_bak/}"
-          for p in ./kernel/sched/hmbird* ./vendor/oplus/kernel/cpu/sched_ext/hmbird*; do
-            [ -d "$p" ] && {
-              echo "源码中风驰代码已经存在，启用二次回退"
-              exit 0
-            }
-          done
-          git clone https://github.com/Numbersf/SCHED_PATCH.git -b $CPU || { echo "❌ CPU 分支不存在，风驰内核暂未支持你的机型，请关闭后重试"; exit 11; }
-          echo "正在拉取风驰补丁"
-          cp ./SCHED_PATCH/fengchi_${CLEAN_FILE}.patch ./
-          if [[ -f "fengchi_${CLEAN_FILE}.patch" ]]; then
-            echo "正在打风驰补丁"
-            dos2unix "fengchi_${CLEAN_FILE}.patch"
-            patch -p1 -F 3 < "fengchi_${CLEAN_FILE}.patch"
-            echo "fengchi_patch完成"
-            source $REJ_CHECKER
-            check_rejects .
-          else
-            echo "❌ 未匹配到补丁，风驰内核暂未支持你的机型，请关闭后重试"
-            exit 12
-          fi
-
-      - name: Apply LSM_BBG
-        if: ${{ github.event.inputs.LSM_BBG == 'true' }}
-        run: |
-          cd kernel_workspace/kernel_platform/common
-          echo "正在启用内核级基带保护支持…"
-          curl -LSs https://raw.githubusercontent.com/vc-teahouse/Baseband-guard/main/setup.sh | bash
-          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' ./security/Kconfig
-
-      - name: Apply NOMOUNT
-        if: ${{ github.event.inputs.NOMOUNT == 'true' && github.event.inputs.KSU_IMPL != 'FinaSU' }}
-        run: |
-          cd kernel_workspace/kernel_platform/common
-          echo "正在启用NOMOUNT元模块支持…"
-          curl -LSs https://raw.githubusercontent.com/maxsteeel/nomount/refs/heads/dev/kernel/setup.sh | bash -s dev
-
-      # 配置信息，带*为附加项目，具有一定危险性和不确定性
-      - name: Add Configuration Settings
-        run: |
-          cd kernel_workspace/kernel_platform/common
-          CONFIG_FILE=./arch/arm64/configs/gki_defconfig
-          MAKEFILE=./kernel/Makefile
-          source "$GITHUB_WORKSPACE/kernel_workspace/Action-Build/scripts/defconfig_utils.sh"
-          trap 'kcfg_inject_fake' EXIT
-
-          # ===== Root 方案配置 =====
-          kcfg_set "CONFIG_KSU=y"
-
-          if [ "${{ github.event.inputs.KSU_IMPL }}" = "FinaSU" ]; then
-            # FinaSU 内置(KSU=y)的硬依赖，缺一项 Kbuild 会直接中断构建
-            kcfg_set "CONFIG_KPROBES=y"
-            kcfg_set "CONFIG_KALLSYMS_ALL=y"
-            kcfg_set "CONFIG_EXT4_FS=y"
-            kcfg_set "CONFIG_THREAD_INFO_IN_TASK=y"
-            kcfg_set "CONFIG_HEADERS_INSTALL=y"
-            kcfg_set "CONFIG_KSU_DYNAMIC_MANAGER=y"
-            kcfg_set "CONFIG_KSU_DISABLE_MANAGER=n"
-            # FinaSU 没有 SukiSU 的 KPM/KPN 实现
-            kcfg_set "CONFIG_KPM=n"
-            echo "Root 方案: FinaSU (内置 CONFIG_KSU=y)"
-          else
-            # KPM配置
-            if [ "${{ github.event.inputs.KPM }}" = "KPM" ] || [ "${{ github.event.inputs.KPM }}" = "N/A" ]; then
-              kcfg_set "CONFIG_KPM=y"
-            fi
-            if [ "${{ github.event.inputs.KPM }}" = "KPN" ]; then
-              kcfg_set "CONFIG_KPM=n"
-            fi
-            echo "Root 方案: SukiSU-Nova"
-          fi
-
-          # SUSFS配置
-          if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-            kcfg_set "CONFIG_KSU_SUSFS=y"
-            kcfg_set "CONFIG_KSU_SUSFS_SUS_PATH=y"
-            kcfg_set "CONFIG_KSU_SUSFS_SUS_MAP=y"
-            kcfg_set "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
-            kcfg_set "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
-            kcfg_set "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
-            kcfg_set "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
-            kcfg_set "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
-            kcfg_set "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
-            kcfg_set "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
-            if [ "${{ github.event.inputs.KSU_IMPL }}" = "FinaSU" ]; then
-              kcfg_set "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y"
-            fi
-          else
-            kcfg_set "CONFIG_KSU_SUSFS=n"
-          fi
-
-          # FinaSU 系统调用 Hook 后端（编译期固定，运行时不可切换）
-          # 注意：SUSFS 的内核侧补丁会直接引用 static_key_true 形式的 ksu_su_compat_enabled，
-          # 而 FinaSU 只在 SUSFS Inline 后端下才提供该形式，因此开启 SUSFS 时必须使用 Inline。
-          if [ "${{ github.event.inputs.KSU_IMPL }}" = "FinaSU" ]; then
-            if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-              kcfg_set "CONFIG_KSU_HOOK_TRACEPOINT=n"
-              kcfg_set "CONFIG_KSU_HOOK_SUSFS_INLINE=y"
-              echo "Hook 后端: SUSFS Inline"
-            else
-              kcfg_set "CONFIG_KSU_HOOK_TRACEPOINT=y"
-              kcfg_set "CONFIG_KSU_HOOK_SUSFS_INLINE=n"
-              echo "Hook 后端: Tracepoint（未启用 SUSFS）"
-            fi
-          fi
-
-          # TMPFS配置*
-          kcfg_set "CONFIG_TMPFS_XATTR=y"
-          kcfg_set "CONFIG_TMPFS_POSIX_ACL=y"
-
-          # BBR & ECN配置*
-          if [ "${{ github.event.inputs.CCM }}" = "true" ]; then
-            kcfg_set_hidden "CONFIG_TCP_CONG_ADVANCED=y"
-            kcfg_set "CONFIG_TCP_CONG_BBR=y"
-            if [ "$KMI" != "android16-6.12" ]; then
-              kcfg_set "CONFIG_TCP_CONG_BBR3=y"
-            fi
-            kcfg_set "CONFIG_NET_SCH_FQ=y"
-            kcfg_set "CONFIG_TCP_CONG_BIC=n"
-            kcfg_set "CONFIG_TCP_CONG_WESTWOOD=n"
-            kcfg_set "CONFIG_TCP_CONG_HTCP=n"
-            kcfg_set "CONFIG_IP_ECN=y"
-            kcfg_set "CONFIG_TCP_ECN=y"
-            kcfg_set "CONFIG_IPV6_ECN=y"
-            kcfg_set "CONFIG_IP_NF_TARGET_ECN=y"
-          fi
-
-          # Re-Kernel配置*
-          if [ "${{ github.event.inputs.RE_KERNEL }}" = "true" ]; then
-            kcfg_set "CONFIG_REKERNEL=y"
-            kcfg_set "CONFIG_REKERNEL_NETWORK=y"
-          fi
-
-          # ZRAM配置*
-          if [[ "${{ github.event.inputs.ZRAM }}" == 1* ]]; then
-            kcfg_set "CONFIG_CRYPTO_LZ4HC=y"
-            kcfg_set "CONFIG_CRYPTO_LZ4K=y"
-            kcfg_set "CONFIG_CRYPTO_LZ4KD=y"
-            kcfg_set "CONFIG_CRYPTO_842=y"
-            kcfg_set "CONFIG_CRYPTO_LZ4K_OPLUS=y"
-            kcfg_set "CONFIG_ZRAM_WRITEBACK=y"
-          fi
-
-          # LSM配置*
-          if [ "${{ github.event.inputs.LSM_BBG }}" = "true" ]; then
-            kcfg_set "CONFIG_BBG=y"
-          fi
-
-          # DROID_SPACES配置*
-          # 依据 Droidspaces 官方 Kernel-Configuration.md 的 GKI 章节：
-          #   core = 官方 GKI 清单，最小改动，最稳；
-          #   max  = 在 core 之上再打开网络/文件系统/防火墙相关项（都是内置化，不改结构体布局）。
-          # 注意：CONFIG_CFS_BANDWIDTH / CONFIG_CGROUP_PIDS 会改变调度器与 cgroup 结构体布局，
-          # 导致厂商模块校验失败而无限重启，且没有任何填充补丁能覆盖，因此两种模式都刻意不启用。
-          if [ "${{ github.event.inputs.DROID_SPACES }}" = "true" ]; then
-            if [ "${{ github.event.inputs.DROID_SPACES_MODE }}" = "core" ]; then
-              # ---- core：官方 GKI 清单 ----
-              kcfg_set "CONFIG_SYSVIPC=y"
-              kcfg_set "CONFIG_POSIX_MQUEUE=y"
-              kcfg_set "CONFIG_IPC_NS=y"
-              kcfg_set "CONFIG_PID_NS=y"
-              kcfg_set "CONFIG_DEVTMPFS=y"
-              kcfg_set "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y"
-              kcfg_set "CONFIG_USER_NS=y"
-              kcfg_set "CONFIG_IP6_NF_NAT=y"
-              kcfg_set "CONFIG_IP6_NF_TARGET_MASQUERADE=y"
-              kcfg_set "CONFIG_MACVLAN=y"
-              kcfg_set "CONFIG_IP_NF_TARGET_REJECT=y"
-              kcfg_set "CONFIG_IP6_NF_TARGET_REJECT=y"
-              kcfg_set "CONFIG_NETFILTER_XT_TARGET_LOG=y"
-              kcfg_set "CONFIG_NETFILTER_XT_MATCH_RECENT=y"
-              kcfg_set "CONFIG_IP_SET=y"
-              kcfg_set "CONFIG_IP_SET_HASH_IP=y"
-              kcfg_set "CONFIG_IP_SET_HASH_NET=y"
-              kcfg_set "CONFIG_NETFILTER_XT_SET=y"
-              kcfg_set "CONFIG_TMPFS_POSIX_ACL=y"
-              kcfg_set "CONFIG_TMPFS_XATTR=y"
-              kcfg_set "CONFIG_NTSYNC=y"
-              echo "DroidSpaces 支持已开启（core：官方 GKI 最小集）"
-            else
-            # IPC 与命名空间（容器启动的前置条件）
-            kcfg_set "CONFIG_SYSVIPC=y"
-            kcfg_set "CONFIG_POSIX_MQUEUE=y"
-            kcfg_set "CONFIG_NAMESPACES=y"
-            kcfg_set "CONFIG_PID_NS=y"
-            kcfg_set "CONFIG_UTS_NS=y"
-            kcfg_set "CONFIG_IPC_NS=y"
-            kcfg_set "CONFIG_NET_NS=y"
-            kcfg_set "CONFIG_USER_NS=y"
-            kcfg_set "CONFIG_SYSCTL=y"
-            # 安全过滤与设备节点
-            kcfg_set "CONFIG_SECCOMP=y"
-            kcfg_set "CONFIG_SECCOMP_FILTER=y"
-            kcfg_set "CONFIG_DEVTMPFS=y"
-            # cgroup v2 / 资源统计
-            kcfg_set "CONFIG_CGROUPS=y"
-            kcfg_set "CONFIG_CGROUP_SCHED=y"
-            kcfg_set "CONFIG_FAIR_GROUP_SCHED=y"
-            kcfg_set "CONFIG_CGROUP_FREEZER=y"
-            kcfg_set "CONFIG_CGROUP_DEVICE=y"
-            kcfg_set "CONFIG_CGROUP_NET_PRIO=y"
-            kcfg_set "CONFIG_CGROUP_CPUACCT=y"
-            kcfg_set "CONFIG_MEMCG=y"
-            # 文件系统（overlay 易失模式 / 稀疏镜像 / FUSE）
-            kcfg_set "CONFIG_OVERLAY_FS=y"
-            kcfg_set "CONFIG_BLK_DEV_LOOP=y"
-            kcfg_set "CONFIG_FUSE_FS=y"
-            kcfg_set "CONFIG_TMPFS_XATTR=y"
-            kcfg_set "CONFIG_TMPFS_POSIX_ACL=y"
-            # 网络：veth/bridge/NAT/NAT66/macvlan/TUN
-            kcfg_set "CONFIG_MACVLAN=y"
-            kcfg_set "CONFIG_VETH=y"
-            kcfg_set "CONFIG_BRIDGE=y"
-            kcfg_set "CONFIG_TUN=y"
-            kcfg_set "CONFIG_BRIDGE_NETFILTER=y"
-            kcfg_set "CONFIG_NETFILTER_ADVANCED=y"
-            kcfg_set "CONFIG_NF_CONNTRACK=y"
-            kcfg_set "CONFIG_NF_NAT=y"
-            kcfg_set "CONFIG_NF_TABLES=y"
-            kcfg_set "CONFIG_IP_NF_IPTABLES=y"
-            kcfg_set "CONFIG_IP_NF_FILTER=y"
-            kcfg_set "CONFIG_IP_NF_NAT=y"
-            kcfg_set "CONFIG_IP_NF_TARGET_MASQUERADE=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_TCPMSS=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y"
-            kcfg_set "CONFIG_IP_ADVANCED_ROUTER=y"
-            kcfg_set "CONFIG_IP_MULTIPLE_TABLES=y"
-            kcfg_set "CONFIG_IPV6_MULTIPLE_TABLES=y"
-            kcfg_set "CONFIG_IP6_NF_IPTABLES=y"
-            kcfg_set "CONFIG_IP6_NF_FILTER=y"
-            kcfg_set "CONFIG_IP6_NF_MANGLE=y"
-            kcfg_set "CONFIG_IP6_NF_NAT=y"
-            kcfg_set "CONFIG_IP6_NF_TARGET_MASQUERADE=y"
-            # 容器内防火墙 / Fail2ban
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_REJECT=y"
-            kcfg_set "CONFIG_IP6_NF_TARGET_REJECT=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_LOG=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_NFLOG=y"
-            kcfg_set "CONFIG_NETFILTER_NETLINK_LOG=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_RECENT=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_STATE=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_MULTIPORT=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_COMMENT=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_LIMIT=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_HASHLIMIT=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_OWNER=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_MARK=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_MARK=y"
-            kcfg_set "CONFIG_IP_SET=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IP=y"
-            kcfg_set "CONFIG_IP_SET_HASH_NET=y"
-            kcfg_set "CONFIG_NETFILTER_XT_SET=y"
-            # Windows/Wine 容器所需的同步原语
-            kcfg_set "CONFIG_NTSYNC=y"
-            # 旧内核的 paranoid network 会挡住容器上网（6.1 已无此选项，写错也无副作用）
-            kcfg_set "CONFIG_ANDROID_PARANOID_NETWORK=n"
-            echo "DroidSpaces 支持已开启（max：core + 网络/文件系统/防火墙全量）"
-            fi
-          fi
-
-          # IPSET & IPv6_NAT & TTL配置*
-          if [ "${{ github.event.inputs.NETFILTER }}" = "true" ]; then
-            if [[ "$KERNEL_VERSION" != "6.12" && "${CPU}" != mt* ]]; then
-              kcfg_set "CONFIG_BPF_STREAM_PARSER=y"
-            fi
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y"
-            kcfg_set "CONFIG_NETFILTER_XT_SET=y"
-            kcfg_set "CONFIG_IP_SET=y"
-            kcfg_set "CONFIG_IP_SET_MAX=65534"
-            kcfg_set "CONFIG_IP_SET_BITMAP_IP=y"
-            kcfg_set "CONFIG_IP_SET_BITMAP_IPMAC=y"
-            kcfg_set "CONFIG_IP_SET_BITMAP_PORT=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IP=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IPMARK=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IPPORT=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IPPORTIP=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IPPORTNET=y"
-            kcfg_set "CONFIG_IP_SET_HASH_IPMAC=y"
-            kcfg_set "CONFIG_IP_SET_HASH_MAC=y"
-            kcfg_set "CONFIG_IP_SET_HASH_NETPORTNET=y"
-            kcfg_set "CONFIG_IP_SET_HASH_NET=y"
-            kcfg_set "CONFIG_IP_SET_HASH_NETNET=y"
-            kcfg_set "CONFIG_IP_SET_HASH_NETPORT=y"
-            kcfg_set "CONFIG_IP_SET_HASH_NETIFACE=y"
-            kcfg_set "CONFIG_IP_SET_LIST_SET=y"
-            kcfg_set_hidden "CONFIG_IP6_NF_NAT=y"
-            kcfg_set "CONFIG_IP6_NF_TARGET_MASQUERADE=y"
-            kcfg_set "CONFIG_NETFILTER_XT_TARGET_HL=y"
-            kcfg_set "CONFIG_IP_NF_TARGET_TTL=y"
-            kcfg_set "CONFIG_IP6_NF_TARGET_HL=y"
-            kcfg_set "CONFIG_NETFILTER_XT_MATCH_HL=y"
-            kcfg_set "CONFIG_IP_NF_MATCH_TTL=y"
-            kcfg_set "CONFIG_IP6_NF_MATCH_HL=y"
-            kcfg_set "CONFIG_IP_NF_MANGLE=y"
-            kcfg_set "CONFIG_IP6_NF_MANGLE=y"
-          fi
-
-          # NoMount配置*（FinaSU 自带内建 NoMount，无需外部元模块）
-          if [ "${{ github.event.inputs.NOMOUNT }}" = "true" ] && [ "${{ github.event.inputs.KSU_IMPL }}" != "FinaSU" ]; then
-            kcfg_set "CONFIG_NOMOUNT=y"
-          elif [ "${{ github.event.inputs.NOMOUNT }}" = "true" ]; then
-            echo "::notice title=NoMount::FinaSU 已内置 NoMount 后端，跳过 maxsteeel/nomount 元模块"
-          fi
-
-          # 构建依赖项调整及优化
-          if [ "$KERNEL_VERSION" = "5.15" ] && [[ "$CPU" == mt* ]]; then
-            kcfg_set "CONFIG_OPLUS_SYSTEM_KERNEL=y"
-            kcfg_set "CONFIG_OPLUS_FEATURE_CMDLINE=m"
-            kcfg_set "CONFIG_OPLUS_FEATURE_OPLUSBOOT=m"
-            kcfg_set "CONFIG_OPLUS_FEATURE_BUILDVARIANT=m"
-            kcfg_set "CONFIG_OPLUS_FEATURE_OPROJECT=m"
-          fi
-          if [[ "$ENABLE_RUST" == "true" ]]; then
-            kcfg_set "CONFIG_RUST=y"
-            kcfg_set "CONFIG_ANDROID_BINDER_IPC_RUST=m"
-          fi
-
-      # Custom kernel build time, without adding #1 SMP PREEMPT 自定义内核构建时间，不要加入#1 SMP PREEMPT
-      - name: Custom BUILD_TIME
-        if: ${{ github.event.inputs.BUILD_TIME != '-1' }}
-        shell: bash
-        run: |
-          INPUT_TIME="${{ github.event.inputs.BUILD_TIME }}"
-          if [[ -n "$INPUT_TIME" && "$INPUT_TIME" != "F" ]]; then
-            DATESTR="$INPUT_TIME"
-            echo "Using input BUILD_TIME: $DATESTR"
-          else
-            DATESTR="$(TZ='UTC' date +'%a %b %d %T %Z %Y')"
-            echo "Using UTC time as fallback: $DATESTR"
-          fi
-          echo "KBUILD_BUILD_TIMESTAMP=${DATESTR}" >> "$GITHUB_ENV"
-          echo "KBUILD_BUILD_VERSION=1" >> "$GITHUB_ENV"
-          cd kernel_workspace/kernel_platform/
-          for f in ./common/scripts/mkcompile_h ./"$KERNEL_REPOS"/scripts/mkcompile_h; do
-            if [ -f "$f" ]; then
-              echo "Patching mkcompile_h with BUILD_TIME=$DATESTR"
-              if grep -q 'UTS_VERSION=' "$f"; then
-                perl -pi -e "s{UTS_VERSION=\"\\\$\\(.*?\\)\"}{UTS_VERSION=\"#1 SMP PREEMPT $DATESTR\"}" "$f"
-              else
-                perl -0777 -pi -e "s{cat <<EOF}{cat <<EOF\n#undef UTS_VERSION\n#define UTS_VERSION \"#1 SMP PREEMPT $DATESTR\" } unless /UTS_VERSION/" "$f"
-              fi
-            fi
-          done
-
-      - name: Disable GPUEB
-        if: ${{ env.KERNEL_VERSION == '5.10' && startsWith(env.CPU, 'mt') }}
-        run: |
-          echo "Disabling GPUEB for MTK kernel 5.10"
-          sed -i '/obj-y.*gpueb/d' kernel_workspace/kernel-5.10/drivers/gpu/mediatek/Makefile
-
-      - name: Fix libbpf for new glibc
-        run: |
-          cd kernel_workspace/kernel_platform/common
-          f="./tools/lib/bpf/libbpf.c"
-          if [ -f "$f" ]; then
-            sed -i -E 's/(\bres = )strstr\(sym_name, "\.llvm\."\)/\1(char *)strstr(sym_name, ".llvm.")/' "$f"
-            sed -i -E 's/(\bnext_path = )strchr\(s, '"'"':'"'"'\)/\1(char *)strchr(s, '"'"':'"'"')/' "$f"
-            grep -nE '\(char \*\)(strstr|strchr)' "$f" || echo "✅ 匹配失败，当前云控ubuntu版本无需此操作"
-          fi
-
-      # SUSFS 内核补丁在 fs/exec.c 里无条件引用 ksu_setup_preinit_file / ksu_preinit_handle_post_execveat，
-      # 而 FinaSU 只在 $(objtree)/usr/include 存在时才编译 preinit 实现，所以先导出 UAPI 头文件。
-      - name: Prepare FinaSU UAPI Headers
-        if: ${{ github.event.inputs.KSU_IMPL == 'FinaSU' && github.event.inputs.SUSFS_META != '-1' }}
-        run: |
-          cd kernel_workspace/kernel_platform/common
-          # 先生成 .config，避免 headers_install 在纯净树上报缺 auto.conf
-          make O=out ARCH=arm64 gki_defconfig --no-print-directory || echo "::warning::gki_defconfig 生成失败，继续尝试 headers_install"
-          if make O=out ARCH=arm64 headers_install -j"$(nproc --all)"; then
-            if [ -f out/usr/include/linux/unistd.h ]; then
-              echo "✅ UAPI 头文件已导出: common/out/usr/include（FinaSU preinit 可用）"
-            else
-              echo "::error title=Preinit::headers_install 返回成功但找不到 out/usr/include/linux/unistd.h"
-              exit 1
-            fi
-          else
-            echo "::error title=Preinit::UAPI 头文件导出失败。SUSFS 补丁依赖 FinaSU 的 preinit 入口，缺头文件会在链接阶段报未定义符号。"
+          APK_DIR="app/build/outputs/apk/${FLAVOR}/${BUILD_TYPE}"
+          if [ ! -d "$APK_DIR" ]; then
+            echo "::error::APK output directory not found: $APK_DIR"
+            ls -R app/build/outputs/apk || true
             exit 1
           fi
 
-      - name: Build Kernel FAST
-        if: ${{ github.event.inputs.FAST_BUILD == 'true' }}
-        id: fast_build
-        run: |
-          cd kernel_workspace/kernel_platform
-
-          # 自动检测 LLVM_IAS
-          if [[ -f ./common/build.config.arm ]] && grep -q '^LLVM_IAS=1' ./common/build.config.arm; then
-            USE_LLVM_IAS=true
-          else
-            USE_LLVM_IAS=false
-          fi
-
-          # 强制递推路径
-          CLANG_PREBUILT_NAME=$(find "$GITHUB_WORKSPACE/kernel_workspace/kernel_platform" -maxdepth 1 -type d -name 'prebuilts*' -exec test -d '{}/clang/host/linux-x86' \; -print | head -1)
-          CLANG_PREBUILT_NAME=$(basename "${CLANG_PREBUILT_NAME:-}")
-          echo "✅ CLANG_PREBUILT_NAME=$CLANG_PREBUILT_NAME"
-
-          KERNEL_BUILD_TOOLS_PREBUILT_NAME=$(find "$GITHUB_WORKSPACE/kernel_workspace/kernel_platform" -maxdepth 1 -type d -name 'prebuilts*' -exec test -d '{}/kernel-build-tools' \; -print | head -1)
-          KERNEL_BUILD_TOOLS_PREBUILT_NAME=$(basename "${KERNEL_BUILD_TOOLS_PREBUILT_NAME:-}")
-          echo "✅ KERNEL_BUILD_TOOLS_PREBUILT_NAME=$KERNEL_BUILD_TOOLS_PREBUILT_NAME"
-
-          if [[ "$ENABLE_RUST" == "true" ]]; then
-            RUST_TOOLS_PREBUILT_NAME=$(find "$GITHUB_WORKSPACE/kernel_workspace/kernel_platform" -maxdepth 1 -type d -name 'prebuilts*' -exec test -d '{}/rust' \; -print | head -1)
-            RUST_TOOLS_PREBUILT_NAME=$(basename "${RUST_TOOLS_PREBUILT_NAME:-}")
-            echo "✅ RUST_TOOLS_PREBUILT_NAME=$RUST_TOOLS_PREBUILT_NAME"
-          fi
-
-          # 从 build.config.common 读取 CLANG_PREBUILT_BIN，或者用递推路径 fallback
-          CLANG_PREBUILT_BIN=""
-          if [[ -f ./common/build.config.common ]]; then
-            CLANG_PREBUILT_BIN=$(grep '^CLANG_PREBUILT_BIN=' ./common/build.config.common | cut -d'=' -f2-)
-          fi
-
-          if [[ -z "$CLANG_PREBUILT_BIN" ]]; then
-            CLANG_PREBUILT_BIN="${CLANG_PREBUILT_NAME}/clang/host/linux-x86/clang-zakozako/bin"
-          fi
-
-          # 优先尝试从 CLANG_PREBUILT_BIN 识别出 clang-r，再去掉 clang-，作为 CLANG_VERSION
-          if [[ "$CLANG_PREBUILT_BIN" =~ clang-(r[0-9a-z]+) ]]; then
-            CLANG_VERSION="${BASH_REMATCH[1]}"
-          else
-            # 如果未匹配到，尝试从 build.config.constants 提取
-            if [[ -f ./common/build.config.constants ]]; then
-              CLANG_VERSION=$(grep '^CLANG_VERSION=' ./common/build.config.constants | cut -d'=' -f2 || true)
-            fi
-          fi
-
-          if [[ -z "$CLANG_VERSION" ]]; then
-            echo "⚠️ 未能从 CLANG_PREBUILT_BIN 或 build.config.constants 获取到 Clang 版本，回退至官方构建脚本"
-            echo "fallback=true" >> "$GITHUB_OUTPUT"
-            echo "请考虑关闭 FAST_BUILD 并提交问题"
-            exit 0
-          fi
-
-          CLANG_PREBUILT_BIN="${CLANG_PREBUILT_BIN/\$\{CLANG_VERSION\}/$CLANG_VERSION}"
-          CLANG_PREBUILT_BIN="${CLANG_PREBUILT_BIN/clang-zakozako/clang-${CLANG_VERSION}}"
-
-          echo "✅ CLANG_PREBUILT_BIN=$CLANG_PREBUILT_BIN"
-          echo "✅ CLANG_VERSION=$CLANG_VERSION"
-          echo "✅ USE_LLVM_IAS=$USE_LLVM_IAS"
-
-          set +u
-          source "$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/build/kernel/_setup_env.sh" 2>/dev/null || true
-          set -u
-
-          export PATH="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$CLANG_PREBUILT_BIN:$PATH"
-          CLANG_LIB_PATH="${CLANG_PREBUILT_BIN%/bin}"
-          if [[ -d "$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$CLANG_LIB_PATH/lib" ]]; then
-            export LIBCLANG_PATH="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$CLANG_LIB_PATH/lib"
-          elif [[ -d "$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/clang-${CLANG_VERSION}/lib" ]]; then
-            export LIBCLANG_PATH="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/clang-${CLANG_VERSION}/lib"
-          else
-            export LIBCLANG_PATH="$(clang --print-resource-dir 2>/dev/null | sed 's|/lib/clang/.*||')/lib"
-            echo "⚠️ LIBCLANG_PATH fallback to system: $LIBCLANG_PATH"
-          fi
-          echo "✅ LIBCLANG_PATH=$LIBCLANG_PATH"
-          export PATH="/usr/lib/ccache:$PATH"
-
-          # BINDGEN 检测与 fallback
-          if [[ "$ENABLE_RUST" == "true" ]]; then
-            BINDGEN_BIN="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$CLANG_PREBUILT_NAME/clang-tools/linux-x86/bin/bindgen"
-            if [ -x "$BINDGEN_BIN" ]; then
-              export BINDGEN="$BINDGEN_BIN"
-              echo "✅ bindgen exists: $BINDGEN_BIN"
-            else
-              echo "⚠️ prebuilts bindgen 未找到，fallback 到 cargo 安装 bindgen 0.69.5"
-              echo "::group::Install bindgen via cargo"
-              curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
-              source "$HOME/.cargo/env"
-              cargo install bindgen-cli --version 0.69.5
-              echo "::endgroup::"
-              BINDGEN_BIN=$(which bindgen)
-              export BINDGEN="$BINDGEN_BIN"
-              echo "✅ BINDGEN_BIN (cargo): $BINDGEN_BIN"
-            fi
-          fi
-
-          # PAHOLE 检测与 fallback
-          PAHOLE_BIN="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$KERNEL_BUILD_TOOLS_PREBUILT_NAME/kernel-build-tools/linux-x86/bin/pahole"
-          if [ ! -x "$PAHOLE_BIN" ]; then
-            PAHOLE_BIN="$(which pahole 2>/dev/null)"
-            [ -x "$PAHOLE_BIN" ] && echo "⚠️ pahole fallback to PATH: $PAHOLE_BIN"
-          fi
-          if [ -x "$PAHOLE_BIN" ]; then
-            echo "✅ pahole exists: $PAHOLE_BIN"
-          else
-            echo "❌ pahole 完全缺失，终止构建"
-            exit 13
-          fi
-
-          # RUSTC 检测与 fallback
-          if [[ "$ENABLE_RUST" == "true" ]]; then
-            RUSTC_BIN="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$RUST_TOOLS_PREBUILT_NAME/rust/linux-x86/$RUSTC_DIR_VERSION/bin/rustc"
-            if [ ! -x "$RUSTC_BIN" ]; then
-              RUSTC_BIN="$(which rustc 2>/dev/null)"
-              [ -x "$RUSTC_BIN" ] && echo "⚠️ rustc fallback to PATH: $RUSTC_BIN"
-            fi
-            if [ -x "$RUSTC_BIN" ]; then
-              echo "✅ rustc exists: $RUSTC_BIN"
-              export RUSTC="$RUSTC_BIN"
-            else
-              echo "❌ rustc 完全缺失且 ENABLE_RUST=true，终止构建"
-              exit 13
-            fi
-          fi
-
-          LD_WRAPPER=""
-          if [ "${{ github.event.inputs.BUILD_NOCACHE }}" = "false" ] && [[ "$KERNEL_VERSION" == 5.* ]]; then
-            LDCACHE_DIR="${GITHUB_WORKSPACE}/kernel_workspace/.thinlto-cache"
-            mkdir -p "$LDCACHE_DIR"
-            LD_WRAPPER="${GITHUB_WORKSPACE}/kernel_workspace/ld-wrapper"
-            LLD_BIN="$(command -v ld.lld)"
-            if [[ -z "$LLD_BIN" ]]; then
-              echo "⚠️ ld.lld 未找到，无法创建 ld-wrapper"
-            fi
-            printf '#!/bin/bash\nexec "%s" "$@" --thinlto-cache-dir="%s" --thinlto-cache-policy=cache_size_bytes=3g --thinlto-jobs=%s\n' "$LLD_BIN" "$LDCACHE_DIR" "$(nproc --all)" > "$LD_WRAPPER"
-            chmod +x "$LD_WRAPPER"
-            echo "✅ ld-wrapper 已创建: $LD_WRAPPER (lld=$LLD_BIN, cache=$LDCACHE_DIR)"
-          fi
-
-          REAL_CLANG_BIN="$GITHUB_WORKSPACE/kernel_workspace/kernel_platform/$CLANG_PREBUILT_BIN/clang"
-          CC_WRAPPER="$GITHUB_WORKSPACE/kernel_workspace/cc-wrapper"
-          printf '#!/bin/bash\nexec ccache "%s" "$@"\n' "$REAL_CLANG_BIN" > "$CC_WRAPPER"
-          chmod +x "$CC_WRAPPER"
-          echo "✅ cc-wrapper 已创建: $CC_WRAPPER (clang=$REAL_CLANG_BIN)"
-
-          cd ./common
-
-          # 重映射物理路径
-          COMMON_REAL_PATH=$(pwd -P)
-          PLATFORM_REAL_PATH=$(dirname "$COMMON_REAL_PATH")
-          ROOT_REAL_PATH=$(dirname "$PLATFORM_REAL_PATH")
-          MAP="-fdebug-prefix-map=$ROOT_REAL_PATH=."
-          MPMAP="-fmacro-prefix-map=$ROOT_REAL_PATH=."
-          FPMAP="-ffile-prefix-map=$ROOT_REAL_PATH=."
-
-          # KCFLAGS
-          KCFLAGS="$MAP $FPMAP -no-canonical-prefixes -O2 -pipe -Wno-error -fno-stack-protector -D__ANDROID_COMMON_KERNEL__"
-          KCPPFLAGS="$MPMAP"
-
-          MAKE_ARGS=(
-            LLVM=1
-            ARCH=arm64
-            CROSS_COMPILE=aarch64-linux-gnu-
-            CC="$CC_WRAPPER"
-            HOSTCC="$CC_WRAPPER"
-            HOSTLD=ld.lld
-            PAHOLE="$PAHOLE_BIN"
-            KCFLAGS="$KCFLAGS"
-            KCPPFLAGS="$KCPPFLAGS"
-          )
-
-          if [[ -n "${CONFIG_FAKE_DISABLE:-}" ]]; then
-            MAKE_ARGS+=(CONFIG_FAKE_DISABLE="$CONFIG_FAKE_DISABLE")
-          fi
-
-          # FinaSU 内置构建：把管理器签名写进内核，并在 UAPI 头文件就绪时启用 preinit
-          if [[ "${{ github.event.inputs.KSU_IMPL }}" == "FinaSU" ]]; then
-            if [[ -n "${KSU_EXPECTED_SIZE:-}" && -n "${KSU_EXPECTED_HASH:-}" ]]; then
-              MAKE_ARGS+=(KSU_EXPECTED_SIZE="$KSU_EXPECTED_SIZE" KSU_EXPECTED_HASH="$KSU_EXPECTED_HASH")
-              echo "✅ FinaSU 管理器签名: size=$KSU_EXPECTED_SIZE sha256=$KSU_EXPECTED_HASH"
-            else
-              echo "::warning title=Manager Signature::未取得管理器签名，内核将使用 FinaSU 默认槽位，管理器可能无法识别"
-            fi
-            if [[ -f ./common/out/usr/include/linux/unistd.h ]]; then
-              MAKE_ARGS+=(KSU_REQUIRE_PREINIT=1)
-              echo "✅ preinit 运行器已启用（KSU_REQUIRE_PREINIT=1）"
-            elif [[ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]]; then
-              echo "::error title=Preinit::未找到 UAPI 头文件，SUSFS 构建会因缺少 preinit 符号而在链接阶段失败"
-              exit 1
-            fi
-          fi
-          if [[ -n "$LD_WRAPPER" ]]; then
-            MAKE_ARGS+=(LD="$LD_WRAPPER")
-          else
-            MAKE_ARGS+=(LD=ld.lld)
-          fi
-          if [[ "$USE_LLVM_IAS" == "true" ]]; then
-            MAKE_ARGS+=(LLVM_IAS=1)
-          fi
-          if [[ "$ENABLE_RUST" == "true" ]]; then
-            MAKE_ARGS+=(RUSTC="$RUSTC_BIN")
-            MAKE_ARGS+=(BINDGEN="$BINDGEN_BIN")
-          fi
-
-          make O=out "${MAKE_ARGS[@]}" gki_defconfig --no-print-directory
-
-          if [[ "$KERNEL_VERSION" == 5.* ]]; then
-            echo "# 设置 LTO = thin"
-            scripts/config --file out/.config -e LTO_CLANG
-            scripts/config --file out/.config -e LTO_CLANG_THIN
-            scripts/config --file out/.config -d LTO_CLANG_NONE
-            scripts/config --file out/.config -d LTO_CLANG_FULL
-          fi
-
-          make O=out "${MAKE_ARGS[@]}" olddefconfig --no-print-directory
-          make -j"$(nproc --all)" O=out "${MAKE_ARGS[@]}"
-          ccache -s
-
-      - name: Fallback to Build Kernel
-        if: ${{ github.event.inputs.FAST_BUILD == 'false' || steps.fast_build.outputs.fallback == 'true' }}
-        run: |
-          cd kernel_workspace
-          # FinaSU + SUSFS 依赖 preinit 符号：官方脚本若在 kernel_platform/out 下构建，
-          # 把已导出的 UAPI 头文件复制过去，并声明必须有 preinit，避免链接期才报错。
-          if [ "${{ github.event.inputs.KSU_IMPL }}" = "FinaSU" ]; then
-            if [ -f ./kernel_platform/common/out/usr/include/linux/unistd.h ]; then
-              mkdir -p ./kernel_platform/out
-              cp -r ./kernel_platform/common/out/usr ./kernel_platform/out/ 2>/dev/null || true
-              export KSU_REQUIRE_PREINIT=1
-              echo "已为官方脚本准备 UAPI 头文件并启用 preinit"
-            else
-              echo "::warning title=Preinit::未找到 UAPI 头文件，若开启了 SUSFS 链接可能失败"
-            fi
-          fi
-          if [ -f ./kernel_platform/build_with_bazel.py ]; then
-            ./kernel_platform/oplus/bazel/oplus_modules_variant.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
-            ./kernel_platform/build_with_bazel.py -t ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
-          else
-            LTO=thin SYSTEM_DLKM_RE_SIGN=0 BUILD_SYSTEM_DLKM=0 KMI_SYMBOL_LIST_STRICT_MODE=0 ./kernel_platform/oplus/build/oplus_build_kernel.sh ${{ env.CPUD }} ${{ env.BUILD_METHOD }}
-          fi
-
-      - name: Make AnyKernel3
-        run: |
-          git clone https://github.com/Numbersf/AnyKernel3 --depth=1
-          rm -rf ./AnyKernel3/.git
-          mkdir -p kernel_workspace/kernel_platform/out/Final-Image-Find/
-          image_path=""
-          if [ -d "./kernel_workspace/kernel_platform/common/out/" ]; then
-            image_path=$(find "./kernel_workspace/kernel_platform/common/out/" -name "Image" | head -n 1)
-            if [ -n "$image_path" ]; then
-              echo "✅ 使用 make 编译的统一路径，成功找到 Image 文件"
-            fi
-          fi
-          if [ -z "$image_path" ] && [ -d "./kernel_workspace/kernel_platform/out/" ]; then
-            image_path=$(find "./kernel_workspace/kernel_platform/out/" -name "Image" | head -n 1)
-            if [ -n "$image_path" ]; then
-              echo "✅ 使用官方脚本编译，成功找到 Image 文件"
-            fi
-          fi
-          if [ -z "$image_path" ]; then
-            echo "❌ 未找到 Image 文件，构建失败" >&2
+          SRC_APK=$(find "$APK_DIR" -maxdepth 1 -type f -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          if [ -z "$SRC_APK" ]; then
+            echo "::error::No APK produced in $APK_DIR"
+            ls -la "$APK_DIR"
             exit 1
           fi
-          if [ -f "$image_path" ]; then
-            echo "✅ Image file finally located at: $image_path"
-            cp "$image_path" ./AnyKernel3/Image
-            cp "$image_path" kernel_workspace/kernel_platform/out/Final-Image-Find/Image
-          fi
 
-      - name: Verify Kernel Features
-        run: |
-          CFG="kernel_workspace/kernel_platform/common/out/.config"
-          IMG="$GITHUB_WORKSPACE/AnyKernel3/Image"
+          DEST_APK="$APK_DIR/InstallerX-Revived-delete-package-${SHORT_SHA}.apk"
+          mv "$SRC_APK" "$DEST_APK"
 
-          if [ ! -f "$CFG" ]; then
-            echo "::warning title=Verify::未找到 out/.config（可能走了官方脚本），跳过配置回读校验"
-          else
-            echo "=== 关键配置回读 ==="
-            for opt in CONFIG_KSU CONFIG_KSU_SUSFS CONFIG_KSU_HOOK_SUSFS_INLINE CONFIG_KSU_HOOK_TRACEPOINT \
-                       CONFIG_SYSVIPC CONFIG_IPC_NS CONFIG_PID_NS CONFIG_UTS_NS CONFIG_NET_NS CONFIG_USER_NS \
-                       CONFIG_SECCOMP_FILTER CONFIG_DEVTMPFS CONFIG_OVERLAY_FS CONFIG_CGROUPS CONFIG_MEMCG \
-                       CONFIG_VETH CONFIG_BRIDGE CONFIG_MACVLAN CONFIG_NTSYNC; do
-              if grep -q "^${opt}=y" "$CFG" 2>/dev/null; then
-                echo "✅ ${opt}=y"
-              elif grep -q "^${opt}=m" "$CFG" 2>/dev/null; then
-                echo "⚠️  ${opt}=m（模块，容器场景建议内置）"
-              else
-                echo "❌ ${opt} 未启用"
-              fi
-            done
-            if [ "${{ github.event.inputs.SUSFS_META }}" != "-1" ]; then
-              grep -q "^CONFIG_KSU_SUSFS=y" "$CFG" || echo "::warning title=SUSFS::CONFIG_KSU_SUSFS 未生效，内核不含 SUSFS"
-            fi
-          fi
+          SIZE=$(du -h "$DEST_APK" | cut -f1)
+          echo "apk=$DEST_APK" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$DEST_APK")" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
 
-          echo "=== 内核镜像内嵌信息 ==="
-          if [ -f "$IMG" ]; then
-            if [ -n "${FINASU_SHA:-}" ] && grep -qa "$FINASU_SHA" "$IMG"; then
-              echo "✅ 镜像内含 FinaSU 版本串（$FINASU_SHA）"
-            else
-              echo "::warning title=FinaSU::镜像内未找到 FinaSU 版本串，请检查驱动是否真的编入"
-            fi
-            if [ -n "${KSU_EXPECTED_HASH:-}" ]; then
-              if grep -qa "$KSU_EXPECTED_HASH" "$IMG"; then
-                echo "✅ 镜像内含管理器证书指纹，刷入后管理器可被识别"
-              else
-                echo "::warning title=Signature::镜像内未找到管理器证书指纹，管理器可能无法识别内核"
-              fi
-            fi
-          fi
+          {
+            echo "### APK built"
+            echo ""
+            echo "| field | value |"
+            echo "| --- | --- |"
+            echo "| flavor | \`${FLAVOR}\` |"
+            echo "| build type | \`${BUILD_TYPE}\` |"
+            echo "| commit | \`${SHORT_SHA}\` |"
+            echo "| size | ${SIZE} |"
+            echo "| applicationId | \`${{ steps.cfg.outputs.app_id_label }}\` |"
+            echo "| signature | ${{ steps.signing.outputs.signed }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Apply KPX and Replace Image
-        if: ${{ github.event.inputs.KPM != 'N/A' && github.event.inputs.KSU_IMPL != 'FinaSU' }}
-        run: |
-          KPM_DIR="${GITHUB_WORKSPACE}/kernel_workspace/SukiSU_patch/kpm"
-          # KPM_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/kpm"
-          KPN_DIR="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/patches/kpn"
-          OUT_DIR="${GITHUB_WORKSPACE}/kernel_workspace/kernel_platform/out/Final-Image-Find"
-          cd "${OUT_DIR}"
-          if [ "${{ github.event.inputs.KPM }}" = "KPM" ]; then
-            cp "${KPM_DIR}/patch_linux" .
-            chmod +x patch_linux
-            ./patch_linux
-          else
-            cp "${KPN_DIR}/kptools-linux" "${KPN_DIR}/kpimg-linux" .
-            chmod +x ./kptools-linux
-            ./kptools-linux -p -i ./Image -k ./kpimg-linux -o ./oImage
-          fi
-          mv -f oImage Image
-          cp Image "${GITHUB_WORKSPACE}/AnyKernel3/Image"
-
-      - name: Download Latest SUSFS Module from CI
-        if: ${{ github.event.inputs.SUSFS_CI == 'CI' && github.event.inputs.SUSFS_META != '-1' }}
-        continue-on-error: true
-        run: |
-          LATEST_RUN_ID=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/sidex15/susfs4ksu-module/actions/runs?status=success&event=push" | jq -r '.workflow_runs[] | select(.head_branch == "v1.5.2+") | .id' | head -n 1)
-          if [ -z "$LATEST_RUN_ID" ]; then
-            echo "No successful run found for branch v1.5.2+"
-          else
-            ARTIFACT_URL=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/sidex15/susfs4ksu-module/actions/runs/$LATEST_RUN_ID/artifacts" | jq -r '.artifacts[0].archive_download_url')
-            if [ -n "$ARTIFACT_URL" ]; then
-              curl -L -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" -o ksu_module_susfs_1.5.2+_CI.zip "$ARTIFACT_URL"
-              cp ksu_module_susfs_1.5.2+_CI.zip ./AnyKernel3/
-            else
-              echo "Failed to fetch artifact URL"
-            fi
-          fi
-
-      - name: Download Latest SUSFS Module from Release
-        if: ${{ github.event.inputs.SUSFS_CI == 'Release' && github.event.inputs.SUSFS_META != '-1' }}
-        continue-on-error: true
-        run: |
-          wget -O ksu_module_susfs_1.5.2+_Release.zip https://github.com/sidex15/ksu_module_susfs/releases/latest/download/ksu_module_susfs_1.5.2+.zip
-          cp ksu_module_susfs_1.5.2+_Release.zip ./AnyKernel3/
-
-      - name: Bundle FinaSU Manager APK
-        if: ${{ github.event.inputs.KSU_IMPL == 'FinaSU' && github.event.inputs.FINASU_MANAGER_APK == 'true' }}
-        continue-on-error: true
-        run: |
-          if [ -n "${MANAGER_APK:-}" ] && [ -f "$MANAGER_APK" ]; then
-            cp "$MANAGER_APK" ./AnyKernel3/
-            echo "已打包管理器: $(basename "$MANAGER_APK")"
-          else
-            echo "::warning::未取得 FinaSU 管理器 APK，刷机包内不含管理器"
-          fi
-
-      - name: Download Latest SukiSU-Nova APK from CI
-        if: ${{ github.event.inputs.KSU_IMPL == 'SukiSU-Nova' }}
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          MANAGER_ARTIFACT=Manager
-
-          echo "Using branch: $KSU_MANAGER_BRANCH"
-          echo "Downloading artifact: $MANAGER_ARTIFACT"
-
-          run_id=$(gh api "repos/SukiSU-Nova/SukiSU-Nova/actions/workflows/build-manager.yml/runs?branch=$KSU_MANAGER_BRANCH&status=success&event=push&per_page=1" --jq '.workflow_runs[0].id' || echo "")
-
-          if [[ -z "$run_id" ]]; then
-            echo "No successful workflow run found on branch $KSU_MANAGER_BRANCH. Skipping download."
-            exit 0
-          fi
-          artifact_url=$(gh api "repos/SukiSU-Nova/SukiSU-Nova/actions/runs/$run_id/artifacts" | jq -r ".artifacts[] | select(.name == \"$MANAGER_ARTIFACT\") | .archive_download_url" | head -n1)
-
-          if [[ -z "$artifact_url" ]]; then
-            echo "No artifact '$MANAGER_ARTIFACT' found in run $run_id. Skipping download."
-            exit 0
-          fi
-          echo "Downloading from: $artifact_url"
-          curl -fL -H "Authorization: token $GITHUB_TOKEN" -o "${MANAGER_ARTIFACT}.zip" "$artifact_url"
-          unzip -j "${MANAGER_ARTIFACT}.zip" "*.apk" -d ./AnyKernel3/
-
-      - name: Set zip Suffix
-        id: suffix
-        run: |
-          echo "value=${{ env.ZRAM_ALGO_U && format('_{0}', env.ZRAM_ALGO_U) || '' }}${{ github.event.inputs.KPM == 'KPM' && '_KPM' || github.event.inputs.KPM == 'KPN' && '_KPN' || '' }}${{ github.event.inputs.LSM_BBG == 'true' && '_BBG' || '' }}_ILH${{ github.event.inputs.SCHED_HMBIRD== 'true' && '_HMBIRD' || '' }}${{ github.event.inputs.DROID_SPACES== 'true' && '_DS' || '' }}${{ github.event.inputs.RE_KERNEL == 'true' && '_REKER' || '' }}${{ github.event.inputs.LZ4_UPDATE == 'true' && '_LZ4UPD' || '' }}" >> $GITHUB_OUTPUT
-
-      - name: Upload AnyKernel3
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: AnyKernel3_${{ github.event.inputs.KSU_IMPL }}_${{ env.KSUVER }}_${{ steps.extract_info.outputs.value }}(${{ env.CKERNEL_VERSION }})${{ steps.suffix.outputs.value }}
-          path: ./AnyKernel3/*
+          name: InstallerX-Revived-delete-package-${{ steps.cfg.outputs.short_sha }}
+          path: ${{ steps.apk.outputs.apk }}
+          if-no-files-found: error
+          retention-days: 30
+          archive: false
 
-      - name: Extract and Process ZRAM Module
-        if: startsWith(github.event.inputs.ZRAM, '1/')
-        id: zram_find
-        run: |
-          set -e
-          ZRAM_ZIP="${GITHUB_WORKSPACE}/kernel_workspace/Action-Build/ZRAM.zip"
-
-          if [ ! -f "$ZRAM_ZIP" ]; then
-            echo "❌ 未找到 ZRAM.zip: $ZRAM_ZIP"
-            echo "upload=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          unzip "$ZRAM_ZIP" -d ZRAM-Module
-
-          CONFIG_PROP="ZRAM-Module/config.prop"
-          if [ -f "$CONFIG_PROP" ]; then
-            echo "修改 config.prop"
-            sed -i "s/^ZRAM_ALGO=.*/ZRAM_ALGO=${ZRAM_ALGO}/" "$CONFIG_PROP"
-            sed -i "s/^ZRAM_SIZE=.*/ZRAM_SIZE=${ZRAM_SIZE}/" "$CONFIG_PROP"
-            echo "ZRAM_ALGO=${ZRAM_ALGO}"
-            echo "ZRAM_SIZE=${ZRAM_SIZE}"
-          else
-            echo "❌ 未找到 config.prop"
-            echo "upload=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          target="./ZRAM-Module/zram/zram.ko"
-          echo "查找 zram.ko 模块文件..."
-          search_paths=(
-            "./kernel_workspace/kernel_platform/out"
-            "./kernel_workspace/device/qcom"
-          )
-          zram_path=""
-          for path in "${search_paths[@]}"; do
-            if [ -d "$path" ]; then
-              zram_path=$(find "$path" -type f -name "zram.ko" | head -n 1)
-              [ -n "$zram_path" ] && break
-            fi
-          done
-          if [ -z "$zram_path" ]; then
-            zram_path=$(find "./kernel_workspace" -type f -name "zram.ko" | head -n 1)
-          fi
-          if [ -n "$zram_path" ] && [ -f "$zram_path" ]; then
-            echo "✅ zram.ko file finally located at: $zram_path"
-            install -D "$zram_path" "$target"
-          else
-            echo "❌ 未找到 zram.ko 文件，可能是未支持的内核版本或构建失败"
-            echo "upload=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-      - name: Upload ZRAM Module
-        if: startsWith(github.event.inputs.ZRAM, '1/') && steps.zram_find.outputs.upload != 'false'
-        uses: actions/upload-artifact@v7
+      - name: Publish Release
+        if: ${{ inputs.publish_release }}
+        continue-on-error: true
+        uses: softprops/action-gh-release@v2
         with:
-          name: ZRAM-Module_${{ env.KERNEL_VERSION }}_${{ steps.extract_info.outputs.value }}
-          path: ZRAM-Module/*
+          tag_name: apk-${{ steps.cfg.outputs.short_sha }}-${{ github.run_number }}
+          name: Patched APK ${{ steps.cfg.outputs.short_sha }} (run ${{ github.run_number }})
+          body: |
+            自动构建，包含“安装成功界面删除安装包按钮”补丁。
 
-      - name: Check Cache Size Before Save
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' }}
-        id: cache_size_check
-        run: |
-          check_size() {
-            local CACHE_DIR="$1"
-            local CACHE_NAME="$2"
-            if [[ ! -d "$CACHE_DIR" ]]; then
-              echo "${CACHE_NAME}_save=false" >> "$GITHUB_OUTPUT"
-              return
-            fi
-            SIZE_MB=$(du -sm "$CACHE_DIR" | cut -f1)
-            echo "$CACHE_DIR 大小: ${SIZE_MB}MB"
-            if (( SIZE_MB >= 5 )); then
-              echo "${CACHE_NAME}_save=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "::warning title=Cache Warning::$CACHE_NAME 小于 5MB，跳过保存"
-              echo "${CACHE_NAME}_save=false" >> "$GITHUB_OUTPUT"
-            fi
-          }
-          check_size "${{ env.CCACHE_DIR }}" "ccache"
-          check_size "${{ github.workspace }}/kernel_workspace/.thinlto-cache" "thinlto"
-
-      - name: Save Ccache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' && steps.cache_size_check.outputs.ccache_save == 'true' && steps.restore-ccache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ runner.os }}-${{ github.ref_name }}-${{ github.event.inputs.FILE }}-${{ env.BUILD_METHOD }}-${{ github.event.inputs.FAST_BUILD == 'true' && 'alpha' || 'beta' }}-17.0
-
-      - name: Save ThinLTO Cache
-        if: ${{ github.event.inputs.BUILD_NOCACHE == 'false' && github.event.inputs.FAST_BUILD == 'true' && steps.cache_size_check.outputs.thinlto_save == 'true' && steps.restore-thinlto.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ github.workspace }}/kernel_workspace/.thinlto-cache
-          key: thinlto-${{ runner.os }}-${{ github.ref_name }}-${{ github.event.inputs.FILE }}-17.0
-
-      - name: Post-build Disk Check
-        run: df -h
+            - flavor: `${{ steps.cfg.outputs.flavor }}`
+            - build type: `${{ steps.cfg.outputs.build_type }}`
+            - 签名: `${{ steps.signing.outputs.signed }}`
+            - 上游基线: `${{ env.BASE_SHA }}`
+          files: ${{ steps.apk.outputs.apk }}
+          prerelease: true
+          fail_on_unmatched_files: true
