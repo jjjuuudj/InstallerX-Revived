@@ -558,6 +558,34 @@ jobs:
           echo "--- files changed ---"
           git status --short
 
+      # miuix 依赖只发布在 GitHub Packages（compose-miuix-ui 组织），匿名访问返回 401。
+      # 而 GITHUB_TOKEN 的权限只覆盖本仓库，读不到其他组织的包，必须使用带
+      # read:packages 的 PAT（存为 secret PACKAGES_TOKEN）。
+      - name: Check GitHub Packages access
+        env:
+          GPR_TOKEN: ${{ secrets.PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          MIIUIX_VERSION=$(grep -E '^miuix *= *"' gradle/libs.versions.toml | head -n 1 | cut -d'"' -f2)
+          URL="https://maven.pkg.github.com/compose-miuix-ui/miuix/top/yukonga/miuix/kmp/miuix-core-android/${MIIUIX_VERSION}/maven-metadata.xml"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -L -u "${GITHUB_ACTOR}:${GPR_TOKEN}" "$URL")
+          echo "miuix ${MIIUIX_VERSION} -> HTTP ${CODE}"
+          if [ "$CODE" != "200" ]; then
+            {
+              echo "### GitHub Packages 访问失败 (HTTP ${CODE})"
+              echo ""
+              echo "需要配置仓库 secret \`PACKAGES_TOKEN\`："
+              echo ""
+              echo "1. 打开 https://github.com/settings/tokens 生成 classic token，勾选 \`read:packages\`"
+              echo "2. 在 fork 的 Settings -> Secrets and variables -> Actions 新建 secret，名为 \`PACKAGES_TOKEN\`"
+              echo "3. 重新运行本工作流"
+              echo ""
+              echo "\`GITHUB_TOKEN\` 只能读取本仓库的 package，无法读取 compose-miuix-ui 组织下的 miuix 依赖。"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::GitHub Packages 返回 ${CODE}，请配置 PACKAGES_TOKEN（read:packages）后重试"
+            exit 1
+          fi
+
       - name: Set up JDK 25
         uses: actions/setup-java@v6
         with:
